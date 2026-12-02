@@ -25,9 +25,12 @@ type Finding struct {
 	// Empty in a project that declares none, where the name would be invented.
 	Registry string `json:"registry,omitempty"`
 	Path     string `json:"path,omitempty"`
-	ID       string `json:"id,omitempty"`
-	Message  string `json:"message"`
-	Hint     string `json:"hint,omitempty"`
+	// Line is the 1-based line in Path the finding is about, when one line is.
+	// Zero means the finding concerns the file as a whole.
+	Line    int    `json:"line,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Message string `json:"message"`
+	Hint    string `json:"hint,omitempty"`
 }
 
 // Report collects findings across all checks.
@@ -69,6 +72,11 @@ type LintOptions struct {
 	Scan    ScanOptions
 	Schema  bool // validate records against JSON Schema
 	Skip    map[string]bool
+	// Rules sets the severity of single checks: Severity, or SeverityOff to
+	// stop a check from running. A check it does not name keeps its built-in
+	// severity. LintAll fills it from .facetrc.yaml's lint.rules when the
+	// caller left it nil; Skip wins over it for the run.
+	Rules map[string]Severity
 	// Today is an ISO date used for flag retirement checks. Injected rather
 	// than read from the clock so a run is reproducible (spec §6.3).
 	Today string
@@ -239,6 +247,7 @@ func finishValidateRecord(reg Registry, rep Report) Report {
 
 func lint(reg Registry, opts LintOptions) (Report, error) {
 	var rep Report
+	opts = opts.withRules(opts.Rules)
 	// The invocation's frozen selection wins over a registry loaded earlier.
 	if opts.Scan.View != nil {
 		reg.SourceView = opts.Scan.View
@@ -260,7 +269,7 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 	var unread []unreadSource
 	counted := scanOpts
 	counted.unread = &unread
-	scanned, walked, err := ScanWithFiles(reg.Root, counted)
+	scanned, surfaceRefs, walked, err := ScanWithSurfaces(reg.Root, counted)
 	if err != nil {
 		return rep, err
 	}
@@ -278,6 +287,12 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 	}
 	byID := AnchorsByID(anchors)
 	rep.Checked.Anchors = len(anchors)
+	var surfaces []SurfaceRef
+	for _, s := range surfaceRefs {
+		if s.BelongsTo(reg.Name) {
+			surfaces = append(surfaces, s)
+		}
+	}
 	if reg.Name != "" {
 		rep.Checked.Registries = []string{reg.Name}
 	}
@@ -390,7 +405,9 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 		lintBrokenLinks(reg, &rep)
 	}
 	if !opts.Skip["superseded-by"] {
-		lintSupersededBy(reg, &rep, features, byID)
+		// A UI element still presenting a replaced feature is the same leftover
+		// as code still implementing it, so its file counts here too.
+		lintSupersededBy(reg, &rep, features, withSurfacePaths(byID, surfaces))
 	}
 	if !opts.Skip["anchor-roles"] {
 		lintAnchorRoles(reg, &rep, features, byID)
@@ -418,6 +435,12 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 	}
 	if !opts.Skip["anchor-proves"] {
 		lintAnchorProves(reg, &rep, features, byID)
+	}
+	if !opts.Skip["surface-refs"] || !opts.Skip[CheckSurfaceRefsTested] {
+		lintSurfaceRefs(reg, &rep, features, surfaceRefs, opts)
+	}
+	if opts.provesAnchoredEnabled() {
+		lintProvesAnchored(reg, &rep, features)
 	}
 	if !opts.Skip["test-only-anchors"] {
 		lintTestOnlyAnchors(reg, &rep, features, byID, opts)
@@ -461,6 +484,8 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 	rep.features = features
 	rep.anchors = anchors
 
+	rep.Findings = opts.applyRules(rep.Findings)
+
 	// Every finding this registry produced carries its name, so a combined
 	// report over a monorepo says which product is broken rather than only that
 	// something is.
@@ -488,6 +513,11 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 		if _, err := cfg.Select(opts.Registry); err != nil {
 			return Report{}, err
 		}
+	}
+	if opts.Rules == nil {
+		opts = opts.withRules(cfg.LintRules())
+	} else {
+		opts = opts.withRules(opts.Rules)
 	}
 	if !opts.Skip["spec-conformance"] {
 		pin := readSpecPin(root)
@@ -552,6 +582,15 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 	// than to any one registry.
 	if !opts.Skip["schema"] && cfg.Path != "" {
 		lintConfig(registries[0], &combined, cfg)
+	}
+	for _, problem := range cfg.LintRuleProblems() {
+		combined.add(Finding{
+			Severity: SeverityError,
+			Check:    "config",
+			Path:     registries[0].Rel(cfg.Path),
+			Message:  problem,
+			Hint:     "correct the rule name in " + ConfigName + "; until then the entry is ignored",
+		})
 	}
 	if !opts.Skip["conventions"] {
 		lintConventions(&combined, cfg, registries)
@@ -623,6 +662,9 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 		lintSharedClaims(&combined, claims, byName, opts.Skip)
 	}
 
+	// Last, so the findings of the project-wide passes — shared claims — answer
+	// to the rules as well.
+	combined.Findings = opts.applyRules(combined.Findings)
 	if combined.Findings == nil {
 		combined.Findings = []Finding{}
 	}
@@ -633,8 +675,12 @@ func dedupeProjectFindings(findings []Finding) []Finding {
 	seen := map[string]bool{}
 	out := findings[:0]
 	for _, f := range findings {
-		if f.Check == "registry-refs" || (f.Check == "spec-conformance" && f.ID == "") {
+		if f.Check == "registry-refs" || (f.Check == "spec-conformance" && f.ID == "") || isProjectSurfaceFinding(f) {
 			key := f.Check + "\x00" + f.ID + "\x00" + f.Path
+			if f.Check == "surface-refs" {
+				// One file carries many attributes; each is its own finding.
+				key += "\x00" + fmt.Sprint(f.Line) + "\x00" + f.Message
+			}
 			if seen[key] {
 				continue
 			}

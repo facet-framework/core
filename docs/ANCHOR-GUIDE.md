@@ -330,6 +330,175 @@ only in code the registries share: [`REGISTRIES-GUIDE.md`](REGISTRIES-GUIDE.md).
 
 ---
 
+## UI elements: `data-facet-ref`
+
+An `@facet:` tag says where a feature is **built**. A `data-facet-ref` attribute
+says where it is **shown**: a UI element names the feature, and the scenarios,
+it presents. FACET scans it as an anchor of kind `surface`.
+
+```html
+<button data-facet-ref="workspace/search/palette#open-from-keyboard,search-records">…</button>
+```
+
+Grammar: `[registry:]feature-id[#scenario-id[,scenario-id…]]`. The feature id
+and the registry prefix are written as in an `@facet:` tag; the scenario ids
+are the ones the record declares under `contract.scenarios`.
+
+### When to use it
+
+- On the element a reader points at when they ask "which feature is this?" —
+  a button, a panel, a form. A browser overlay reads the attribute to show the
+  record and the test status of the named scenarios.
+- Set the attribute only once the scenario has a test: every scenario it
+  names must be claimed by a test through `proves` in the record's
+  `verification.unit_tests[]` or `verification.e2e_tests[]`, and a reference
+  to the feature alone needs at least one claimed scenario. Write the test and
+  its `proves` first, then mark the element. If a test or its `proves` is
+  removed later, lint fails on the element.
+- Name the scenarios the element takes part in. A reference without `#…` is
+  allowed, but it can only be judged as the whole feature, and lint warns about
+  it on an `active` record.
+- Keep the `@facet:` tag on the implementing code. A surface never counts as
+  an implementation anchor: `orphan-records` and `anchor-roles` ignore it, and
+  the linter's anchor count does not include it.
+
+### Where it is read
+
+Surfaces are read in **markup files** (`.html`, `.htm`, `.vue`, `.svelte`,
+`.astro`, `.jsx`, `.tsx`, and server templates such as `.erb`, `.ejs`, `.hbs`,
+`.njk`, `.twig`, `.php`, `.gohtml`, `.jinja`) and in **script files** (`.js`,
+`.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`), where templates such as Lit's live in
+strings. Other files — Go, Python, YAML and so on — are not read: an
+attribute there is data, not an element. Prose files and files carrying
+`@facet-ignore-file` are skipped, as for tags.
+
+| Written as | Read |
+|---|---|
+| `data-facet-ref="…"`, `data-facet-ref='…'` or unquoted `data-facet-ref=…` (HTML, Vue template) | yes |
+| the attribute name in any case, such as `DATA-FACET-REF="…"` (HTML is case-insensitive) | yes |
+| `data-facet-ref={"…"}`, `data-facet-ref={'…'}` or ``data-facet-ref={`…`}`` without `${…}` (JSX) | yes |
+| `data-facet-ref={id}`, ``data-facet-ref={`…${x}`}`` (JSX expression) | no |
+| `:data-facet-ref="…"`, `v-bind:data-facet-ref="…"`, `[attr.data-facet-ref]="…"` | no |
+| a value containing `{`, `}`, `$`, `<`, `>`, `%` or a backtick (template interpolation) | no |
+| a CSS attribute selector, such as `querySelector('[data-facet-ref="…"]')` | no |
+| inside an HTML comment `<!-- … -->` or a JSX comment `{/* … */}` | no |
+
+A value written as an expression is only known at render time. The scanner
+skips it and lint reports nothing about it — it is not checked at all, so a
+wrong id in it stays unnoticed. Write the value as a literal where the element
+is declared.
+
+In markup the attribute value can start on a later line, and findings name
+the line of the attribute name. In JSX and TSX, attributes on elements inside
+JavaScript expressions are scanned, including elements passed as props.
+JavaScript strings and comments in JSX and TSX produce no references.
+In plain script files the scan works line by line, so an unclosed `<!--`
+in a string does not affect later lines.
+Write an unquoted value only when nothing follows it but whitespace or `>`:
+`data-facet-ref=a/b/c/>` reads the `/` as part of the value.
+
+### What lint checks (`surface-refs`)
+
+| Finding | Severity |
+|---|---|
+| the value does not follow the grammar, in a markup file | error |
+| the value does not follow the grammar, in a script file | warning |
+| the registry prefix is not declared | error |
+| the feature has no record | error |
+| a scenario is not in the record's `contract.scenarios` | error |
+| the same scenario is named twice | warning |
+| the record is neither `active` nor `planned` (for example `deprecated` or `sunset`) | warning |
+| no scenario, and the record is `active` | warning |
+
+Two findings carry their own check name, `surface-refs-tested`, so a project
+can set them apart from the findings above in `lint.rules` (default `error`):
+
+| Finding | Severity |
+|---|---|
+| a named scenario is declared but no test claims it through `proves` | error |
+| no scenario is named and no scenario of the feature is claimed through `proves` | error |
+
+A record that is neither `active` nor `planned` is only warned about; its
+tests are not asked to stand behind an element that should go.
+
+A malformed value is only a warning in a script file because the attribute
+also appears there in strings that are no element — a test asserting on
+rendered HTML, a fixture. In a project with several registries, a malformed
+value or an undeclared prefix is reported once, not once per registry
+scanning the file.
+
+Each finding names the file and line of the attribute. A superseded record
+whose active successor exists counts a surface naming it as a leftover, like
+anchored code (`superseded-by`). Skip the checks with `--skip surface-refs` and `--skip surface-refs-tested`.
+There is no line-level opt-out; a file that must not be judged carries
+`@facet-ignore-file`, which also drops its `@facet:` tags.
+
+### Where it shows up
+
+- `facet snapshot` and the corpus list every surface under `scan.surfaces`
+  with `path`, `line`, `feature`, `scenarios` and the attribute line as
+  `excerpt`. `--no-excerpts` drops the line.
+- The MCP tool `anchor_list` returns them under `surfaces`.
+- The language server answers hover and go-to-definition on the value.
+
+### Production builds
+
+Lint and the snapshot read **source**, not built HTML. A production build may
+strip the attribute — for bundle size, or because the ids are internal —
+without changing anything FACET checks. An overlay then works only on builds
+that keep it.
+
+---
+
+## Claiming a scenario in the test: `@facet-proves:`
+
+An `@facet-proves:` line directly under an `@facet:` tag names the scenarios
+of that record the file's code or tests are about, comma-separated:
+
+```go
+// @facet: workspace/search/palette
+// @facet-proves: open-from-keyboard, search-records
+```
+
+`anchor-proves` checks that every id named there is one of the record's
+`contract.scenarios`.
+
+### `proves-anchored` (experimental, off by default)
+
+A `verification.*[].proves` entry names a test file and a scenario, but nothing
+in the file says so: delete the one test case and the entry keeps passing for as
+long as the file exists. `proves-anchored` closes that gap. For every entry
+whose test file exists, the file must carry an `@facet:` tag of the same record
+followed by an `@facet-proves:` line naming the scenario. A missing anchor is a
+finding naming the record, the scenario and the test file. An entry whose file
+is missing is `verification-targets`' finding and stays silent here.
+
+The question is asked per file and scenario, not per test case. The name after
+`::` in the entry is not looked at, so an anchor anywhere in the file satisfies
+every entry of that record naming the scenario in that file. To catch a deleted
+test case, place the anchor directly at the test case it stands for, and keep
+one test file per scenario where that is practical.
+
+The file is read directly, wherever it lives: inside or outside the registry's
+`sources`, in a directory the scan skips. Two kinds of file cannot carry an
+anchor and are reported: a prose file (`.md`, `.txt`, …), which is never read
+for anchors, and a file carrying `@facet-ignore-file`, which opts out of
+anchor reading altogether.
+
+The check is experimental and runs only when a project opts in:
+
+```yaml
+# .facetrc.yaml
+lint:
+  rules:
+    proves-anchored: warning   # or error; off is the default
+```
+
+Try it with `warning` first: it asks for an anchor in every claimed test file,
+which an existing project does not have yet.
+
+---
+
 ## How many tags per feature
 
 - At least **one `primary` tag** is required for a record to be `lifecycle: active`.

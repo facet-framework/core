@@ -91,12 +91,12 @@
         ]
       },
       {
-        "matcher": "Bash|exec_command|apply_patch",
+        "matcher": "Write|Edit|MultiEdit|Bash|exec_command|apply_patch",
         "hooks": [
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/commit-gate.sh",
-            "statusMessage": "Running FACET lint before commit",
+            "statusMessage": "Checking FACET write guards",
             "timeout": 120
           }
         ]

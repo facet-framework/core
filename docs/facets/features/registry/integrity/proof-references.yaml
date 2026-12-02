@@ -10,7 +10,9 @@ intent:
     '@facet-proves:' tag. Renaming or removing a scenario must not leave a
     passing test looking like proof of a promise that no longer exists. Missing
     path-based test targets are errors under FACET §3.4 and FACET §11.2;
-    symbolic test ids are preserved.
+    symbolic test ids are preserved. The experimental, opt-in proves-anchored
+    check additionally asks each claimed test file for an '@facet-proves:'
+    anchor of the scenario.
 contract:
   scenarios:
     - id: a-dangling-proves-reference-is-an-error
@@ -105,6 +107,32 @@ contract:
         claims nothing
       post_state:
         findings: 0
+    - id: an-anchored-claim-names-the-scenario-in-the-test-file
+      statement: |
+        Given the experimental proves-anchored check enabled in lint.rules
+        and a verification entry whose proves names a scenario and whose
+        test file exists
+        When 'facet lint' runs
+        Then a finding names the record, the scenario and the test file
+        unless the file carries an '@facet-proves:' anchor for that scenario
+        under an '@facet:' tag of the same record, because a deleted test
+        case in a file that stays would otherwise keep the claim passing; the
+        file is read directly, inside the registry's sources or not, the
+        question is per file and scenario and not per test case, and a file
+        opting out of anchor reading cannot satisfy it; an
+        anchor for another scenario or another record does not count, and a
+        file that does not exist is left to verification-targets
+      post_state:
+        severity: error
+    - id: proves-anchored-is-silent-unless-enabled
+      statement: |
+        Given a project whose lint.rules does not name proves-anchored, or
+        sets it to off
+        When 'facet lint' runs
+        Then the check reports nothing and does not run, because it asks
+        every claimed test file for an anchor few projects have yet
+      post_state:
+        findings: 0
 verification:
   unit_tests:
     - id: registry/proves_test.go
@@ -123,6 +151,15 @@ verification:
       proves:
         - a-dangling-anchor-proves-reference-is-an-error
         - anchor-with-no-proves-tag-is-not-an-error
+    - id: registry/lint_rules_test.go
+      proves:
+        - an-anchored-claim-names-the-scenario-in-the-test-file
+        - proves-anchored-is-silent-unless-enabled
+  e2e_tests:
+    - id: cli/lint_rules_test.go::TestLintProvesAnchoredIsOptIn
+      proves:
+        - an-anchored-claim-names-the-scenario-in-the-test-file
+        - proves-anchored-is-silent-unless-enabled
 knowledge:
   prerequisite_knowledge:
     question: "What must the user already understand to use this feature?"

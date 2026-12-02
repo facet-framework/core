@@ -274,7 +274,41 @@ Put explanations outside such cells.
 Every `pre_state` and `post_state` claim must hold for every represented case;
 qualify case-specific claims explicitly or model them in separate scenarios.
 
-**Verification.** Read the exact test bodies and assertions, not just names or
+### When to use DMN or BPMN
+
+- **DMN.** Use a decision model when the outcome depends on at least two
+  inputs in combination and needs more than four cases, counted as scenarios or
+  as outline rows alike. Use DMN also when two features share the rule.
+  Reference the decision through `contract.business_rules[]`.
+- **BPMN.** Use a process model when the workflow spans at least two roles and
+  waits for an event or deadline, or when it connects multiple features.
+  Reference the process or flow element through `contract.processes[]`.
+- **Scenarios are the default.** Keep a single condition, a linear sequence
+  within one feature, or a lookup of fixed constants in the scenario contract
+  when neither model trigger applies. Keep observable cases in scenarios even
+  when you link a model. Use repo-relative model paths and the actual element
+  IDs. See FACET §3.2.4 for reference fields.
+
+Read `dmn` or `bpmn` in `.facetrc.yaml` before writing a model (FACET §3.2.4.2).
+With `maintained_by: modeler` (the default for a declared section), the hook
+guards the directory. Propose the change in the ticket and name the model,
+element and intended change. Leave creation and editing to the modeler, using
+the configured `tool` or `url` if present.
+
+With `maintained_by: registry`, make targeted edits and preserve existing
+diagram interchange (DI) layout and extension elements. Create new BPMN
+processes in the modeler so they get DI layout. After each DMN table edit, run
+Atlas's `dmn.analyze` on the affected decision. Fix findings of kind `gap` and
+`conflict`, then analyze again. Set `completeness: claimed` only after an
+analyzed result with neither finding. Keep tables `not-claimed` if analysis is
+unavailable, returns not analyzed, or still reports a gap or conflict. Omit
+completeness on formulas and literal expressions.
+After model edits run `facet models render` when the project's FACET binary
+offers it. Use `facet models render --check` to check existing output.
+
+### Verification
+
+Read the exact test bodies and assertions, not just names or
 search hits. Account for every existing test relevant to the feature's behavior,
 including operational and telemetry assertions. Where such a test establishes
 a supported guarantee, include that guarantee and its verification; explain any

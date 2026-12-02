@@ -59,6 +59,11 @@ contract:
         the worktree, rather than reporting a missing record and a clean tree
       post_state:
         root: the worktree
+    - id: codex-shell-workdir-selects-the-checkout
+      statement: |
+        Given a Codex shell operation with a working directory in another checkout
+        When the post-tool-use hook records the affected checkout
+        Then the Stop hook can review that checkout from the session's original directory
     - id: codex-patch-checks-affected-worktrees
       statement: |
         Given a patch that changes anchored files in two adopted worktrees
@@ -93,6 +98,9 @@ contract:
         And PostToolUse selects record validation and anchor checking exactly once each
 verification:
   unit_tests:
+    - id: "cli/hook_worktree_regression_test.go::TestDriftNoticeAttributesCodexWorkdirToLinkedWorktree"
+      proves:
+        - codex-shell-workdir-selects-the-checkout
     - id: "cli/hook_codex_test.go::TestHookCommandOutputsStayWithTheirInvocation"
       proves:
         - independent-invocations-keep-their-responses

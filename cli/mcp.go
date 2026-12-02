@@ -175,8 +175,19 @@ type anchorRef struct {
 	Role     string `json:"role,omitempty"`
 }
 
+// surfaceRef is a data-facet-ref attribute naming the feature: an anchor of
+// kind surface, listed apart because it says where the feature is shown, not
+// where it is built.
+type surfaceRef struct {
+	Registry  string   `json:"registry,omitempty"`
+	Path      string   `json:"path"`
+	Line      int      `json:"line"`
+	Scenarios []string `json:"scenarios"`
+}
+
 type anchorListOutput struct {
-	Anchors []anchorRef `json:"anchors"`
+	Anchors  []anchorRef  `json:"anchors"`
+	Surfaces []surfaceRef `json:"surfaces"`
 }
 
 type validateInput struct{}
@@ -232,7 +243,7 @@ func buildMCPServer(set facet.RegistrySet, versions ...string) *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "anchor_list",
-		Description: "List every source anchor for one feature, with file, line, and role.",
+		Description: "List every source anchor for one feature, with file, line, and role, and every data-facet-ref surface in markup that presents it, with file, line, and the scenarios it names.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in anchorListInput) (*mcp.CallToolResult, anchorListOutput, error) {
 		out, err := anchorList(set, in)
 		return nil, out, err
@@ -537,16 +548,33 @@ func anchorList(set facet.RegistrySet, in anchorListInput) (anchorListOutput, er
 	// One id documented by two registries has anchors in both, and which
 	// registry each sits in is the answer to "where does this feature live over
 	// there" — so they are labelled rather than merged.
-	out := anchorListOutput{Anchors: []anchorRef{}}
+	out := anchorListOutput{Anchors: []anchorRef{}, Surfaces: []surfaceRef{}}
 	seen := map[string]bool{}
 	for _, reg := range owners {
 		scan := facet.ScanOptionsFromEnv()
 		if len(reg.Sources) > 0 || reg.SourceView != nil {
 			scan = reg.ScanOptions()
 		}
-		anchors, err := facet.ScanAnchors(reg.Root, scan)
+		anchors, surfaces, _, err := facet.ScanWithSurfaces(reg.Root, scan)
 		if err != nil {
 			return anchorListOutput{}, err
+		}
+		for _, s := range surfaces {
+			if s.ID != id || !s.BelongsTo(reg.Name) {
+				continue
+			}
+			rel := reg.Rel(s.Path)
+			if s.Reference != "" {
+				rel = s.Reference
+			}
+			key := "surface\x00" + reg.Name + "\x00" + rel + "\x00" + fmt.Sprint(s.Line) + "\x00" + s.Raw
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out.Surfaces = append(out.Surfaces, surfaceRef{
+				Registry: reg.Name, Path: rel, Line: s.Line, Scenarios: s.Scenarios,
+			})
 		}
 		for _, a := range facet.AnchorsByID(anchors)[id] {
 			if !a.BelongsTo(reg.Name) {

@@ -29,9 +29,10 @@ contract:
         And no part of the file names the directory it was built in
     - id: excerpts-can-be-left-behind
       statement: |
-        Given anchors whose first source line the default snapshot quotes
+        Given anchors whose first source line the default snapshot quotes,
+        and data-facet-ref surfaces whose own line it quotes
         When 'facet snapshot --no-excerpts' runs
-        Then no anchor in the file carries a source excerpt
+        Then no anchor and no surface in the file carries a source excerpt
         And the origin says that excerpts were omitted
     - id: a-remote-with-credentials-is-written-without-them
       statement: |
@@ -62,6 +63,9 @@ verification:
         - excerpts-can-be-left-behind
         - a-remote-with-credentials-is-written-without-them
         - a-project-without-records-is-refused
+    - id: "cli/surface_refs_test.go::TestSnapshotCarriesSurfaces"
+      proves:
+        - excerpts-can-be-left-behind
     - id: "corpus/sections_test.go::TestRegisteredSectionsFollowCoreFieldsInNameOrder"
       proves:
         - a-linked-product-adds-a-named-section
@@ -93,7 +97,8 @@ knowledge:
     question: "What do users commonly get wrong?"
     answer: |
       Treating the file as safe to publish. Every anchor quotes the first
-      source line below it unless --no-excerpts is set, and the scan lists
+      source line below it and every surface its own line unless
+      --no-excerpts is set, and the scan lists
       every file it read with its line count, which is the repository's
       directory structure. An unignored dependency directory ends up in that
       list: an unignored dependency tree such as node_modules can substantially increase

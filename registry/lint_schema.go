@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 )
@@ -141,10 +142,7 @@ func validateRecord(reg Registry, rep *Report, schema *jsonschema.Schema, rec Re
 		})
 		return
 	}
-	// Report leaf causes: they name the offending field, where the root error
-	// only says the document is invalid.
-	for _, leaf := range leafCauses(ve) {
-		loc := strings.Join(leaf.InstanceLocation, "/")
+	addFinding := func(loc, message string) {
 		if loc == "" {
 			loc = "(document root)"
 		}
@@ -153,9 +151,38 @@ func validateRecord(reg Registry, rep *Report, schema *jsonschema.Schema, rec Re
 			Check:    "schema",
 			Path:     reg.Rel(rec.Path),
 			ID:       rec.ID,
-			Message:  fmt.Sprintf("%s: %s", loc, leaf.ErrorKind.LocalizedString(errorPrinter)),
+			Message:  fmt.Sprintf("%s: %s", loc, message),
 		})
 	}
+
+	_, hasLifecycle := rec.Fields["lifecycle"]
+	_, hasVariants := rec.Fields["variants"]
+	explainLifecycleChoice := rec.Category == "features" && hasLifecycle == hasVariants && hasLifecycleChoice(schema)
+	for _, cause := range ve.Causes {
+		// The top-level oneOf groups both alternatives. Explain it as one
+		// rule and keep leaf-level detail for every other violation.
+		if _, oneOf := cause.ErrorKind.(*kind.OneOf); explainLifecycleChoice && oneOf &&
+			cause.SchemaURL == schema.Location && len(cause.InstanceLocation) == 0 {
+			addFinding("", "a feature record must declare exactly one of 'lifecycle' or 'variants'")
+			continue
+		}
+		for _, leaf := range leafCauses(cause) {
+			addFinding(strings.Join(leaf.InstanceLocation, "/"), leaf.ErrorKind.LocalizedString(errorPrinter))
+		}
+	}
+}
+
+func hasLifecycleChoice(schema *jsonschema.Schema) bool {
+	if len(schema.OneOf) != 2 {
+		return false
+	}
+	requiresOnly := func(branch *jsonschema.Schema, required, forbidden string) bool {
+		return len(branch.Required) == 1 && branch.Required[0] == required &&
+			branch.Not != nil && len(branch.Not.Required) == 1 && branch.Not.Required[0] == forbidden
+	}
+	first, second := schema.OneOf[0], schema.OneOf[1]
+	return requiresOnly(first, "lifecycle", "variants") && requiresOnly(second, "variants", "lifecycle") ||
+		requiresOnly(first, "variants", "lifecycle") && requiresOnly(second, "lifecycle", "variants")
 }
 
 func leafCauses(e *jsonschema.ValidationError) []*jsonschema.ValidationError {

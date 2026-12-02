@@ -1,0 +1,83 @@
+# Classify each description without its expected answer or reason.
+# Pass with at least 17 of 20 correct and all none cases left without a model.
+cases:
+  - id: checkout-surcharge
+    description: At checkout, shipping zone and parcel weight jointly determine the surcharge across six rate cases.
+    expected: dmn
+    reason: Two combined inputs need six cases.
+  - id: outage-escalation
+    description: An on-call engineer acknowledges an incident, then the incident lead waits for a recovery signal or escalates after ten minutes.
+    expected: bpmn
+    reason: Two roles coordinate around a signal and a deadline.
+  - id: retry-button
+    description: The download page shows a Retry button if the download failed.
+    expected: none
+    reason: A single condition belongs in a scenario.
+  - id: shared-tax-exemption
+    description: Subscription renewal and one-time checkout both use the same tax exemption rule based on the customer's certificate status.
+    expected: dmn
+    reason: Two features share the rule even though it has one input.
+  - id: export-receipt
+    description: A user clicks Export Receipt, chooses a filename, and saves the generated PDF.
+    expected: none
+    reason: The steps form a linear sequence within one feature.
+  - id: enrollment-handoff
+    description: One automated enrollment workflow starts at account registration, continues through identity verification, and assigns the customer's workspace access.
+    expected: bpmn
+    reason: The workflow connects registration, verification, and access assignment.
+  - id: return-resolution
+    description: Purchase channel and product condition interact to determine eight return resolutions in one support feature.
+    expected: dmn
+    reason: The combined inputs require eight outline rows.
+  - id: currency-symbol
+    description: The invoice preview reads currency symbols from a fixed list keyed by currency code.
+    expected: none
+    reason: The feature looks up constants by a single key.
+  - id: expense-approval
+    description: An employee submits an expense report and Finance waits for the employee's missing receipt before releasing reimbursement.
+    expected: bpmn
+    reason: The workflow spans two roles and waits for a receipt.
+  - id: loan-offer
+    description: A loan quote uses income band, debt ratio, and loan term together to choose which of nine offers to show.
+    expected: dmn
+    reason: Three interacting inputs require nine cases.
+  - id: profile-slug
+    description: An editor waits for an avatar upload to finish before saving their profile in the same form.
+    expected: none
+    reason: Waiting inside a single role and feature is insufficient for BPMN.
+  - id: chargeback
+    description: A merchant submits chargeback evidence to a reviewer through a queue. If the reviewer receives nothing by the deadline, the dispute closes.
+    expected: bpmn
+    reason: The merchant and reviewer coordinate around evidence receipt and a deadline.
+  - id: shared-credit-limit
+    description: Invoice payment plans and subscription upgrades apply the same available-credit calculation before accepting a request.
+    expected: dmn
+    reason: A calculation reused across two features is a shared decision rule.
+  - id: invoice-label
+    description: Invoice format and billing country jointly determine one download label using a four-row outline.
+    expected: none
+    reason: Four cases are not more than four, and the rule belongs to a single feature.
+  - id: equipment-replacement
+    description: A technician reports a failed device, a supervisor authorizes replacement, and procurement waits for the vendor's confirmation before issuing a collection notice.
+    expected: bpmn
+    reason: Several roles hand off work and wait for an external event.
+  - id: booking-restriction
+    description: A reservation feature uses age bracket and booking channel together to select a restriction from five combinations.
+    expected: dmn
+    reason: The combined inputs need more than four outline rows.
+  - id: reopen-request
+    description: A requester hands a resolved request to an agent who immediately reopens it within the same feature.
+    expected: none
+    reason: Two roles alone are insufficient for BPMN within one feature.
+  - id: departure-workflow
+    description: An automated departure workflow unifies three existing capabilities by closing the employee account, revoking their credentials, and archiving their work records.
+    expected: bpmn
+    reason: A single workflow connects three features.
+  - id: service-credit
+    description: A service credit depends jointly on incident severity and contract tier. Its contract needs five distinct scenarios because the outcomes use different actions.
+    expected: dmn
+    reason: Two combined inputs require more than four cases.
+  - id: upload-message
+    description: A file upload presents six failure messages based solely on the validation error code. The mapping is used only in this upload feature.
+    expected: none
+    reason: A large set of cases with one input and one feature is insufficient for DMN.

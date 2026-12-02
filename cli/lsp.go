@@ -470,12 +470,27 @@ func (s *lspServer) idAt(uri string, pos position) (string, bool) {
 	return lines[pos.Line][loc[2]:loc[3]], true
 }
 
+// readableIDAt is idAt, extended to a data-facet-ref attribute: it names a
+// feature the way a tag does, so hover and go-to-definition answer for it.
+// References and rename stay on idAt, because they find and rewrite tags only
+// and would otherwise act on a surface they cannot follow.
+func (s *lspServer) readableIDAt(uri string, pos position) (string, bool) {
+	if id, ok := s.idAt(uri, pos); ok {
+		return id, true
+	}
+	text, ok := s.doc(uri)
+	if !ok {
+		return "", false
+	}
+	return facet.SurfaceIDInDocument(uriToPath(uri), text, pos.Line, pos.Character)
+}
+
 func (s *lspServer) hover(raw json.RawMessage) any {
 	var p positionParams
 	if json.Unmarshal(raw, &p) != nil {
 		return nil
 	}
-	id, ok := s.idAt(p.TextDocument.URI, p.Position)
+	id, ok := s.readableIDAt(p.TextDocument.URI, p.Position)
 	if !ok {
 		return nil
 	}
@@ -529,7 +544,7 @@ func (s *lspServer) definition(raw json.RawMessage) any {
 	if json.Unmarshal(raw, &p) != nil {
 		return nil
 	}
-	id, ok := s.idAt(p.TextDocument.URI, p.Position)
+	id, ok := s.readableIDAt(p.TextDocument.URI, p.Position)
 	if !ok {
 		return nil
 	}
@@ -935,7 +950,7 @@ func (s *lspServer) registryHolding(path string) (facet.Registry, bool) {
 // holds it: another registry's schema would fault every field they do not share.
 func (s *lspServer) recordDiagnostics(reg facet.Registry, path string) []diagnostic {
 	out := []diagnostic{}
-	report, err := facet.Lint(reg, facet.LintOptions{Skip: recordSaveSkips(false)})
+	report, err := facet.Lint(reg, facet.LintOptions{Skip: recordSaveSkips(false), Rules: projectLintRules(reg.Root)})
 	if err != nil {
 		return out
 	}

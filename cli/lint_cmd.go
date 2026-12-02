@@ -117,6 +117,27 @@ func newLintCmd() *cobra.Command {
   anchor-proves   every @facet-proves: id on an anchor names a scenario the
                   same record actually declares under contract.scenarios —
                   the code-side mirror of proves
+  surface-refs    every data-facet-ref attribute in markup follows
+                  [registry:]feature-id[#scenario-id[,scenario-id…]], names a
+                  feature the registry has and only scenarios its record
+                  declares; (warning) a reference to an active feature
+                  without a scenario. Reported with file and line. A value
+                  written as an expression is not judged
+  surface-refs-tested
+                  a data-facet-ref names a scenario no test of the record
+                  claims through proves, or names the feature alone while no
+                  scenario of it is claimed. Split from surface-refs so a
+                  project can set the two apart; error by default
+  proves-anchored (experimental, off by default) every verification.*[].proves
+                  entry whose test file exists needs an '@facet-proves:'
+                  anchor for that scenario, under an '@facet:' tag of the same
+                  record, in that file. The file is read directly, wherever it
+                  lives; a file carrying @facet-ignore-file has no anchor. The
+                  question is per file and scenario, not per test case: the
+                  name after '::' is not looked at, so place the anchor
+                  directly at the test case it stands for. Enable it with
+                  lint.rules in .facetrc.yaml; the finding names record,
+                  scenario and test file
   anchor-roles    an active record whose anchors never mark one '@facet-role: primary'
   test-only-anchors  an active record's primary anchor found, by a naive
                   cross-language text search, no caller outside test code —
@@ -154,6 +175,23 @@ func newLintCmd() *cobra.Command {
 
 A project declaring several registries in .facetrc.yaml is checked once per
 registry, and findings say which one they came from.
+
+Severity per check is set in .facetrc.yaml, project-wide (one map for every
+registry):
+
+  lint:
+    rules:
+      surface-refs: warning        # off | warning | error
+      surface-refs-tested: off
+      proves-anchored: error       # experimental, off unless set
+
+'off' stops the check from running; 'warning' and 'error' restate the
+severity of everything the check reports; a check not listed keeps its
+built-in severity. A name that is no check is reported by 'facet lint' as a
+config error and ignored; other commands ignore it silently. The record-write
+hook and the language server follow the rules too. A plugin's findings answer
+to plugin-lint. --skip still works and wins for one run. Valid names: the checks listed here plus
+config, conventions, id-path and the shared-claims categories.
 
 Errors fail the run. Warnings never do — an unanswered Knowledge slot is work
 for a feature owner, not a broken build. Info findings never do either.
@@ -217,7 +255,7 @@ report. Without --staged the whole repository is checked.`,
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit findings as JSON")
 	cmd.Flags().BoolVar(&staged, "staged", false, "check only the index: report the errors it introduces compared with HEAD (what the commit gate runs)")
-	cmd.Flags().StringSliceVar(&skip, "skip", nil, "checks to skip (schema, orphan-ids, orphan-records, variants, taxonomy, glossary, duplicate-glossary-term, glossary-near-miss, duplicate-glossary-category, undeclared-glossary-category, empty-glossary-category, sizing, registry-refs, flags, knowledge, backing, deviation, examples, spec-conformance, broken-links, dependencies, superseded-by, proves, verification-targets, unclaimed-tests, sibling-suffix, created-at-history, no-scenarios, anchor-proves, anchor-roles, test-only-anchors, enum-divergence, unanchored-hotspots, undocumented-directories, error-codes, lost-anchors, plugin-lint, shared-claims, shared-claims-incomplete, shared-spec-case, shared-symbol, repeated-primary, identical-scenarios)")
+	cmd.Flags().StringSliceVar(&skip, "skip", nil, "checks to skip (schema, orphan-ids, orphan-records, variants, taxonomy, glossary, duplicate-glossary-term, glossary-near-miss, duplicate-glossary-category, undeclared-glossary-category, empty-glossary-category, sizing, registry-refs, flags, knowledge, backing, deviation, examples, spec-conformance, broken-links, dependencies, superseded-by, proves, verification-targets, unclaimed-tests, sibling-suffix, created-at-history, no-scenarios, anchor-proves, surface-refs, surface-refs-tested, proves-anchored, anchor-roles, test-only-anchors, enum-divergence, unanchored-hotspots, undocumented-directories, error-codes, lost-anchors, plugin-lint, shared-claims, shared-claims-incomplete, shared-spec-case, shared-symbol, repeated-primary, identical-scenarios)")
 	cmd.Flags().StringVar(&today, "today", "", "ISO date used for flag retirement checks (default: today, UTC)")
 	cmd.Flags().StringVar(&registry, "registry", "", "check only this registry (default: all declared in "+facet.ConfigName+")")
 	return cmd
@@ -259,6 +297,8 @@ func printReport(r facet.Report) {
 		loc := f.Path
 		if loc == "" {
 			loc = f.ID
+		} else if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", loc, f.Line)
 		}
 		if f.Registry != "" {
 			loc = "[" + f.Registry + "] " + loc

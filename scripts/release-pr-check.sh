@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # @facet: delivery/distribution/public-core-release
-# @facet-role: related
+# @facet-role: primary
 #
 # Verify that the checked-out commit is the reviewed release PR's squash
 # result. The PR head may have been deleted after merge; use its saved SHA.
@@ -20,11 +20,11 @@ version=$1
 repo=$2
 branch="release/$version"
 
-receipt_version=$(sh "$SCRIPT_DIR/release-receipt.sh" version) || die "cannot read the Core release receipt"
-[ "$version" = "$receipt_version" ] ||
-  die "requested version $version differs from the Core release receipt ($receipt_version)"
+tree_version=$(sh "$SCRIPT_DIR/release-version.sh" current) || die "the tree does not name one release version"
+[ "$version" = "$tree_version" ] ||
+  die "requested version $version differs from the version the tree releases ($tree_version)"
 kind=$(sh "$SCRIPT_DIR/release-version.sh" kind "$version") ||
-  die "receipt version $version disagrees with release/core-version.json"
+  die "version $version disagrees with release/core-version.json"
 case "$kind" in
 rc | release) ;;
 *) die "$version is not a release candidate or a stable release" ;;

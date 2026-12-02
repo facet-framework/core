@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -216,5 +217,32 @@ func TestCommitRatchetIgnoresUnstagedConfigurationDamage(t *testing.T) {
 	ctx, in := preToolUseFor(t, root, "git commit -m next")
 	if got := captureHook(t, func() { hookPreToolUse(ctx, in) }); got != "" {
 		t.Fatalf("unstaged config affected commit: %s", got)
+	}
+}
+
+func TestCommitGateLintsTrackedInternalSymlinks(t *testing.T) {
+	root := driftingRepo(t)
+	if err := os.Symlink("list.ts", filepath.Join(root, "src/alias.ts")); err != nil {
+		t.Skipf("symlink fixture unavailable: %v", err)
+	}
+	git(t, root, "add", "src/alias.ts")
+	if out, code := runFacet(t, root, nil, "lint", "--staged"); code != 0 {
+		t.Fatalf("internal tracked symlink blocked staged lint, exit %d: %s", code, out)
+	}
+	if got := gateFor(t, root, "git commit -m link"); got != "" {
+		t.Fatalf("internal tracked symlink blocked commit lint: %s", got)
+	}
+}
+
+func TestCommitGateRejectsSymlinksEscapingSnapshotThroughAnotherLink(t *testing.T) {
+	root := driftingRepo(t)
+	for name, target := range map[string]string{"src/parent": "..", "src/escape.ts": "parent/../outside.ts"} {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Skipf("symlink fixture unavailable: %v", err)
+		}
+	}
+	git(t, root, "add", "src/parent", "src/escape.ts")
+	if got := gateFor(t, root, "git commit -m links"); !strings.Contains(got, "cannot verify symlink src/escape.ts") {
+		t.Fatalf("snapshot escape was not identified: %s", got)
 	}
 }

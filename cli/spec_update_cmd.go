@@ -11,6 +11,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// @facet: registry/integrity/spec-pin
+// @facet-role: related
+
 func newSpecUpdateCmd() *cobra.Command {
 	var only []string
 	cmd := &cobra.Command{
@@ -39,8 +42,25 @@ func newSpecUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			advanced := map[string]int{}
+			var order []string
 			for _, change := range changes {
+				if change.Kind == spec.Advanced {
+					if advanced[change.Source] == 0 {
+						order = append(order, change.Source)
+					}
+					advanced[change.Source]++
+					continue
+				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s %s:%s [%s]\n", change.Kind, change.Source, change.Address, change.Binding)
+			}
+			// Commit-only moves are summarised so the cases whose content changed stay readable.
+			for _, source := range order {
+				noun := "pins"
+				if advanced[source] == 1 {
+					noun = "pin"
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "advanced %s: %d unchanged %s to the follow commit\n", source, advanced[source], noun)
 			}
 			if len(changes) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "no scenario pins changed")

@@ -282,6 +282,40 @@ it once, naming the bad prefix.
 
 ---
 
+## Severity per lint check
+
+`lint.rules` sets how loudly single lint checks speak. It is a top-level key,
+so one map holds for every registry of the project, like `error_codes`; there
+is no per-registry override.
+
+```yaml
+# .facetrc.yaml
+lint:
+  rules:
+    surface-refs: warning        # off | warning | error
+    surface-refs-tested: off
+    proves-anchored: error       # experimental, off unless set
+```
+
+- `off` stops the check from running. `warning` and `error` restate the
+  severity of every finding the check reports, in both directions: a warning
+  can be raised to an error as well as an error lowered.
+- A check that is not listed keeps its built-in severity.
+- A name that is no check, or a value other than `off`, `warning` or `error`,
+  is reported by `facet lint` as an error of the check `config` naming the
+  entry; the entry is ignored, and every other command carries on, so a typo
+  never stops work that has nothing to do with lint. `facet lint --help` lists
+  the names; `config`,
+  `conventions`, `id-path` and the shared-claims categories are valid too.
+- The record-write hook and the language server follow the rules too. A
+  plugin's findings (`plugin-lint:<id>`) answer to the `plugin-lint` rule.
+- `facet lint --skip <check>` still works and wins for that one run.
+
+`proves-anchored` is experimental and off unless `lint.rules` names it; see
+the `@facet-proves:` section of [ANCHOR-GUIDE.md](ANCHOR-GUIDE.md).
+
+---
+
 ## Pinning the Core version
 
 `requires.core` pins the exact FACET Core version the project expects. It is a
@@ -389,3 +423,21 @@ does not belong.
 **Reading a shared row in the matrix as duplication to clean up.** Two records
 for one id is the design, not debt. They are one feature specified twice because
 two products specify it for themselves.
+
+## Read products from independent repositories
+
+Declare the checkouts to combine in the workspace root's `.facetrc.yaml`.
+
+```yaml
+workspace:
+  storefront: {path: storefront}
+  admin: {path: back-office, registry: admin}
+  platform: {path: .}
+```
+
+Each path is relative to the workspace. Each product keeps its own records,
+sources and taxonomy. Name the local registry when a checkout declares several.
+Include the optional local product with `path: .` when the workspace owns
+records itself. Run `facet registries` for the comparison or `facet ui` with
+a workspace-capable Atlas for the combined reader. Commands run inside a member
+continue to use its own configuration.

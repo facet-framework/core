@@ -124,6 +124,12 @@ type Scan struct {
 	UnanchoredFiles []ScannedFile       `json:"unanchoredFiles"`
 	Anchors         map[string][]Anchor `json:"anchors"`
 	OrphanAnchors   []Orphan            `json:"orphanAnchors"`
+	// Surfaces are the data-facet-ref attributes in this registry's markup:
+	// anchors of kind surface, which name the feature and scenarios a UI
+	// element presents. Kept apart from Anchors because they never say where
+	// a feature is implemented. A reference to an id without a record is
+	// listed too; whether it resolves is the consumer's join with Records.
+	Surfaces []Surface `json:"surfaces"`
 	// Drift is anchored source that changed while its record did not — the
 	// signal FACET spec 12.1 describes, and the same one the Stop hook reports.
 	Drift []facet.Drift `json:"drift"`
@@ -160,6 +166,20 @@ type Anchor struct {
 	Role string `json:"role"`
 	// Excerpt is the first line of code below the tag — what the anchor points
 	// at, quoted rather than summarised.
+	Excerpt string `json:"excerpt,omitempty"`
+}
+
+// Surface is one data-facet-ref attribute, as the consumer draws it.
+type Surface struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	// Feature is the referenced feature id, without a registry prefix: the
+	// corpus is one registry's, and a reference naming another is not in it.
+	Feature string `json:"feature"`
+	// Scenarios are the scenario ids after '#', in written order; empty for a
+	// reference to the feature as a whole.
+	Scenarios []string `json:"scenarios"`
+	// Excerpt is the line carrying the attribute.
 	Excerpt string `json:"excerpt,omitempty"`
 }
 
@@ -335,6 +355,19 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 			}
 		}
 
+		for _, s := range facet.ScanSurfaceContent(path, data) {
+			if s.Malformed() || !s.BelongsTo(reg.Name) {
+				continue
+			}
+			scan.Surfaces = append(scan.Surfaces, Surface{
+				Path:      corpusSourcePath(reg, path, identities),
+				Line:      s.Line,
+				Feature:   s.ID,
+				Scenarios: s.Scenarios,
+				Excerpt:   s.Excerpt,
+			})
+		}
+
 		file := ScannedFile{Path: corpusSourcePath(reg, path, identities), Loc: loc}
 		if anchoredHere {
 			anchoredFiles = append(anchoredFiles, file)
@@ -378,6 +411,9 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	scan.OrphanAnchors = orphans
 	if scan.OrphanAnchors == nil {
 		scan.OrphanAnchors = []Orphan{}
+	}
+	if scan.Surfaces == nil {
+		scan.Surfaces = []Surface{}
 	}
 
 	cs := facet.LoadSourceChangeSet(reg.Root, []facet.Registry{reg}, "")

@@ -337,6 +337,19 @@
       "version": "v3.0.1"
     },
     {
+      "declared_license": null,
+      "ecosystem": "Go",
+      "name": "mvdan.cc/sh/v3",
+      "role": "compiled-runtime",
+      "verbatim_files": [
+        {
+          "path": "THIRD_PARTY_LICENSES/go/mvdan.cc%2Fsh%2Fv3@v3.12.0/LICENSE",
+          "sha256": "ce63850f77649f00d1394045e2794ffb09a5596beabac51c9548edd958845d7c"
+        }
+      ],
+      "version": "v3.12.0"
+    },
+    {
       "build_settings": {
         "CGO_ENABLED": "0",
         "platforms": [

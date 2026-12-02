@@ -82,17 +82,17 @@ check "the six platforms run natively against the packaged dry run" \
   '[.jobs.native.strategy.matrix.include[].platform] | sort == ["darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64"]' ci
 check "the FACET lint job requires its registry and strict dependencies" \
   '[.jobs["facet-lint"].steps[].run // ""] | join("\n") | test("FACET_STRICT_DEPS=1 sh tools/facet-lint/run-all.sh") and test("\\.facetrc\\.yaml docs/facets")' ci
-check "receipt, changelog, packaging, reproducibility and dispatcher run through the release scripts" \
-  '[.jobs[].steps[]?.run // ""] | join("\n") | test("release-receipt.sh verify") and test("release-changelog.sh notes")
+check "version, changelog, packaging, reproducibility and dispatcher run through the release scripts" \
+  '[.jobs[].steps[]?.run // ""] | join("\n") | test("release-version.sh current") and test("release-changelog.sh notes")
    and test("release-package-core.sh") and test("dist-again") and test("release-dispatcher-check.sh")' ci
 
 check "a release runs on main pushes and by hand, dry run by default" \
   '.on.push.branches == ["main"] and .on.workflow_dispatch.inputs.dry_run.default == true' release
-check "the plan requires a reviewed release PR, successful main push CI, the receipt and a usable tag" \
+check "the plan requires a reviewed release PR, successful main push CI, one version in the tree and a usable tag" \
   '(.jobs.plan.permissions["pull-requests"] == "read")
    and (any(.jobs.plan.steps[]; ((.run // "") | contains("release-pr-check.sh")) and .env.GH_TOKEN == "${{ github.token }}"))
    and ([.jobs.plan.steps[].run // ""] | join("\n") | contains("head_sha=$GITHUB_SHA&branch=main&event=push")
-       and contains("refs/heads/main") and contains("release-publish.sh check-tag") and contains("release-receipt.sh verify")
+       and contains("refs/heads/main") and contains("release-publish.sh check-tag") and contains("release-version.sh current")
        and contains("release-changelog.sh notes") and contains("only rc and release versions are released"))' release
 check "publishing waits for build and every native check, behind the release environment" \
   '.jobs.publish.environment == "release" and (.jobs.publish.needs | sort) == ["build", "native", "plan"]

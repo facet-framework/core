@@ -16,6 +16,12 @@ contract:
         Then the lock records the source commit and the file metadata
         And it records each scenario at that commit
         And it reports the added scenarios
+    - id: commit-only-moves-are-summarised
+      statement: |
+        Given a pinned file in which one scenario changed and another stayed the same upstream
+        When I run a full facet spec update
+        Then it reports the changed scenario as changed
+        And it summarises the unchanged scenario in one advanced line for the source
     - id: repeated-update-is-byte-identical
       statement: |
         Given a lock produced by a full specification update
@@ -73,7 +79,13 @@ verification:
     - id: "internal/spec/source_test.go::TestSpecSelectiveUpdateRefusesAChangedSourceIdentity"
       proves:
         - changed-source-identity-needs-a-full-update
+    - id: "internal/spec/spec_test.go::TestSnapshotChangesSeparatesCommitOnlyMoves"
+      proves:
+        - commit-only-moves-are-summarised
   integration_tests:
+    - id: "cli/spec_drift_cmd_test.go::TestSpecDriftReportsUnpinnedApprovedCases"
+      proves:
+        - commit-only-moves-are-summarised
     - id: "cli/spec_remaining_adapters_test.go::TestSpecGherkinMarkdownPinDriftAndExecution"
       proves:
         - invalid-specification-fails

@@ -5,6 +5,86 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/). Release candidates may still
 change any public API, flag or schema.
 
+## 0.1.0-rc.6
+
+### Added
+- `lint.rules` in `.facetrc.yaml` sets the severity of single lint checks
+  (`off`, `warning`, `error`), project-wide. Unlisted checks keep their
+  built-in severity, an unknown check name is a `config` error of `facet lint` and ignored elsewhere, and
+  `--skip` still wins for one run.
+- The check `surface-refs-tested` holds the `surface-refs` findings about
+  scenarios no test claims through `proves`, so it can be configured apart
+  from the grammar and existence findings. It is an error by default, and
+  `--skip surface-refs` no longer hides it.
+- The experimental check `proves-anchored`, off unless `lint.rules` enables
+  it, asks every test file named by a `proves` entry for an
+  `@facet-proves:` anchor of that scenario.
+- A `data-facet-ref` attribute on a UI element names the feature, and
+  optionally the scenarios, it presents:
+  `[registry:]feature-id[#scenario-id[,scenario-id…]]`. FACET reads it in
+  markup files (HTML, Vue, Svelte, JSX and server templates) and script files
+  as an anchor of kind `surface`. It never counts as an implementation
+  anchor. Expressions, CSS attribute selectors and commented-out markup are
+  skipped.
+- The `surface-refs` lint check reports a reference that names an unknown
+  registry, feature or scenario, or breaks the grammar in a markup file, as an
+  error with file and line. A malformed value in a script file, a reference
+  without a scenario to an active record, a repeated scenario and a target
+  that is neither active nor planned are warnings.
+  Lint findings carry an optional `line`, and the text output prints
+  `path:line`.
+- The corpus and `facet snapshot` list surfaces under `scan.surfaces` with
+  path, line, feature, scenarios and excerpt. The MCP tool `anchor_list`
+  returns them under `surfaces`, and the language server answers hover and
+  go-to-definition on them. `docs/ANCHOR-GUIDE.md` describes the attribute.
+- `facet ui` installs FACET Atlas 0.1.0-rc.5 by default.
+- A `workspace` section in `.facetrc.yaml` lists independent product
+  checkouts. `facet registries` compares their registries, one column per
+  product.
+- Schema 0.1 supports BPMN references in `contract.processes` and model
+  directory and ownership settings in `.facetrc.yaml`.
+- The FACET PreToolUse hook denies writes to modeler-maintained DMN and BPMN
+  files and directs the agent to propose the change in the ticket.
+- The `spec-authoring` skill helps a product owner write or change a
+  `facet-spec`. It asks for the rules as Gherkin scenarios, checks them
+  against the existing records and names every statement that no tool
+  checks. It ships with a template file.
+- `docs/SPEC-GUIDE.md` describes the structure of a `facet-spec`, which
+  parts are pinned and which are only read, and how a change travels from
+  the spec to lock, records and code.
+- `facet spec drift` reports `unpinned` for a unit that an approved file
+  gained at the follow branch and that the lock does not pin yet. It applies
+  to exact and provenance formats, names the records that reference the
+  address or name the file in `lineage.specified_by`, shows the unit's steps
+  or text with `--diff`, and fails with `--strict`. The Stop hook reports it
+  once per session. New units in draft files are not reported.
+
+### Changed
+- The `spec-authoring` skill and `docs/SPEC-GUIDE.md` state that a change to
+  an approved spec keeps `status: approved`: merging the change into the
+  followed branch is the owner's approval.
+- `facet spec update` lists a pin as `changed` only when its steps, context or
+  binding changed. Pins that only move to the new follow commit are summarised
+  in one `advanced` line per source.
+- A project that keeps a copy of the schemas in `docs/facets/schema/` needs
+  the new `facet.schema.json` and `facetrc.schema.json` before its records
+  use `contract.processes` or its `.facetrc.yaml` uses `maintained_by`.
+- The authoring skill, and through it the record-writer, guides agents on
+  when to link a DMN decision or BPMN process and how to maintain
+  registry-owned models.
+- FACET spec §5.4.9 states which parts of a `facet-spec` file are units and
+  that nothing outside the `gherkin` blocks is pinned.
+
+### Fixed
+- `facet lint` explains the requirement to declare exactly one of `lifecycle`
+  or `variants` in a single finding.
+- The Stop hook uses the shell tool working directory when routing drift
+  notices and names the checkout on each finding.
+- Staged lint and the commit gate support tracked symlinks whose targets
+  resolve inside the Git snapshot.
+- The surface scanner recognizes static references split across lines in
+  markup and skips attribute-like text outside opening tags.
+
 ## 0.1.0-rc.5
 
 ### Added
