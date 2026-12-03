@@ -6,8 +6,8 @@ lifecycle: active
 intent:
   summary: |
     Compare pinned specification scenarios with their configured branches to
-    report changed requirements, missing cases, and approved pins without
-    record coverage.
+    report changed requirements, missing cases, approved cases not yet pinned,
+    and approved pins without record coverage.
 contract:
   scenarios:
     - id: report-step-changes
@@ -29,6 +29,15 @@ contract:
         When the file is approved at follow
         Then drift reports the pin as unclaimed and lists every record naming the file in lineage.specified_by
         And it says when no record claims the file
+    - id: report-unpinned-approved-units
+      statement: |
+        Given an approved specification file that gained a unit at follow which the lock does not pin
+        And a draft specification file that gained a unit at follow
+        When I run facet spec drift with the diff flag before any facet spec update
+        Then it reports the approved unit as unpinned with its binding and the unit's steps or provenance text
+        And it lists every record naming the file in lineage.specified_by and says when no record claims the file
+        And it recommends reporting the requirement for an existing or new work item
+        And the unit in the draft file is not reported
     - id: skip-draft-coverage-and-warn-on-deprecation
       statement: |
         Given pinned draft cases and a record referencing the file
@@ -97,6 +106,12 @@ verification:
     - id: "cli/spec_drift_cmd_test.go::TestSpecDriftAnApprovedRemovalIsOnlyOrphaned"
       proves:
         - an-absent-scenario-is-only-orphaned
+    - id: "cli/spec_drift_cmd_test.go::TestSpecDriftReportsUnpinnedApprovedCases"
+      proves:
+        - report-unpinned-approved-units
+    - id: "cli/spec_drift_cmd_test.go::TestSpecDriftReportsUnpinnedProvenanceUnits"
+      proves:
+        - report-unpinned-approved-units
 knowledge:
   prerequisite_knowledge:
     question: "What configuration and snapshot does the comparison use?"

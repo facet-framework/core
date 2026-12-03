@@ -29,12 +29,12 @@ env:
   # Go that go.mod admits, and the format job. THIRD_PARTY.json is collected
   # with this version.
   FACET_GO_VERSION: "1.27.4"
-  # The scripts refuse this layout unless the export receipt names Core.
+  # The scripts refuse this layout outside the github.com/facet-framework/core module.
   FACET_RELEASE_LAYOUT: public
 
 jobs:
-  receipt:
-    name: receipt
+  version:
+    name: version
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -43,20 +43,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Read the version from the receipt
+      - name: CHANGELOG, plugin manifests, bin/facet and README name one version
         id: version
-        run: echo "version=$(sh scripts/release-receipt.sh version)" >> "$GITHUB_OUTPUT"
-      - name: Every tracked file matches the receipt
-        if: github.event_name != 'pull_request'
-        run: sh scripts/release-receipt.sh verify
-      - name: Files this pull request changes against the receipt
-        if: github.event_name == 'pull_request'
-        run: |
-          sh scripts/release-receipt.sh diff > "$RUNNER_TEMP/receipt.diff"
-          if [ -s "$RUNNER_TEMP/receipt.diff" ]; then
-            echo "::notice::This change differs from the exported source in $(wc -l < "$RUNNER_TEMP/receipt.diff") place(s); it is carried into the next export by the maintainers."
-            cat "$RUNNER_TEMP/receipt.diff"
-          fi
+        run: echo "version=$(sh scripts/release-version.sh current)" >> "$GITHUB_OUTPUT"
       - name: The changelog holds release notes for this version
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -253,12 +242,12 @@ jobs:
     name: package dry run
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    needs: receipt
+    needs: version
     outputs:
       distribution: ${{ steps.package.outputs.distribution }}
     env:
       FACET_RELEASE_REPO: ${{ github.repository }}
-      VERSION: ${{ needs.receipt.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -305,7 +294,7 @@ jobs:
     name: native (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    needs: [receipt, package]
+    needs: [version, package]
     strategy:
       fail-fast: false
       matrix:
@@ -317,7 +306,7 @@ jobs:
           - { os: windows-2025, platform: windows_amd64 }
           - { os: windows-11-arm, platform: windows_arm64 }
     env:
-      VERSION: ${{ needs.receipt.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
       DISTRIBUTION: ${{ needs.package.outputs.distribution }}
     steps:
@@ -475,7 +464,7 @@ jobs:
     name: ci-green
     if: always()
     needs:
-      - receipt
+      - version
       - go
       - race
       - format

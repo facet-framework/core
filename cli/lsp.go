@@ -935,7 +935,7 @@ func (s *lspServer) registryHolding(path string) (facet.Registry, bool) {
 // holds it: another registry's schema would fault every field they do not share.
 func (s *lspServer) recordDiagnostics(reg facet.Registry, path string) []diagnostic {
 	out := []diagnostic{}
-	report, err := facet.Lint(reg, facet.LintOptions{Skip: recordSaveSkips(false)})
+	report, err := facet.Lint(reg, facet.LintOptions{Skip: recordSaveSkips(false), Rules: projectLintRules(reg.Root)})
 	if err != nil {
 		return out
 	}

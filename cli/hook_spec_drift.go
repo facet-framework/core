@@ -57,7 +57,7 @@ func hookSpecDrift(ctx hookContext, session string) []string {
 	seen := make(map[string]bool)
 	for _, finding := range report.Findings {
 		switch finding.State {
-		case spec.SpecMoved, spec.Orphaned, spec.Unclaimed:
+		case spec.SpecMoved, spec.Orphaned, spec.Unclaimed, spec.Unpinned:
 		default:
 			continue
 		}

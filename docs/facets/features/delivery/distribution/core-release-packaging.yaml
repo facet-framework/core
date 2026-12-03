@@ -75,15 +75,15 @@ contract:
     - id: the-source-layout-chooses-command-license-and-tags
       statement: |
         Given FACET_RELEASE_LAYOUT unset
-        When Core is packaged or published from a tree with PUBLIC-SOURCE-MANIFEST.json at its root
+        When Core is packaged or published from a tree of the module github.com/facet-framework/core with ./cmd/facet
         Then ./cmd/facet is built, the root LICENSE and NOTICE are packaged and tags are v<version>
-        And without that receipt, in a tree that has the development layout's own Core command directory and Core license directory, that command is built with the LICENSE and NOTICE of that license directory and tags stay internal/core/<version>
-        And a tree with neither the receipt nor those development marks stops before anything is built, naming the receipt, instead of falling back to internal/core/<version> tags
+        And outside that module, in a tree that has the development layout's own Core command directory and Core license directory, that command is built with the LICENSE and NOTICE of that license directory and tags stay internal/core/<version>
+        And a tree with neither the Core module nor those development marks stops before anything is built, naming both, instead of falling back to internal/core/<version> tags
         And the archive names are the same in both layouts
-        And FACET_RELEASE_LAYOUT=public is refused unless that receipt names product core, while FACET_RELEASE_LAYOUT=development is taken as named and keeps internal/core/<version> tags even beside a receipt
+        And FACET_RELEASE_LAYOUT=public is refused outside the Core module, while FACET_RELEASE_LAYOUT=development is taken as named and keeps internal/core/<version> tags even in the Core module
     - id: the-public-layout-never-runs-development-branches
       statement: |
-        Given the public layout, a tree with a Core receipt
+        Given the public layout, a tree of the Core module
         When packaging, publishing or stamping runs there
         Then packaging never calls the development notice collector, publishing refuses an Atlas release before asking gh anything and never takes the development changelog section as notes
         And release-stamp.sh refuses atlas-env and reset-submodules before any of their code runs, leaving the tree untouched

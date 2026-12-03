@@ -222,3 +222,26 @@ func TestSpecLayoutNeverOverridesADeclaredFacetSpec(t *testing.T) {
 		t.Fatalf("a facet-spec file in a Spec Kit layout was not read as facet-spec: %+v %v", doc, findings)
 	}
 }
+
+func TestSnapshotChangesSeparatesCommitOnlyMoves(t *testing.T) {
+	before := LockedSource{Scenarios: map[string]LockedScenario{
+		"pricing/discounts#cap":     {Commit: "a", Steps: "s1"},
+		"pricing/discounts#unknown": {Commit: "a", Steps: "s2"},
+		"pricing/discounts#gone":    {Commit: "a", Steps: "s3"},
+	}}
+	after := LockedSource{Scenarios: map[string]LockedScenario{
+		"pricing/discounts#cap":     {Commit: "b", Steps: "s1"},
+		"pricing/discounts#unknown": {Commit: "b", Steps: "changed"},
+		"pricing/discounts#new":     {Commit: "b", Steps: "s4"},
+	}}
+	got := snapshotChanges("product", before, after)
+	want := []Change{
+		{"product", "pricing/discounts#cap", Advanced, Exact},
+		{"product", "pricing/discounts#new", "added", Exact},
+		{"product", "pricing/discounts#unknown", "changed", Exact},
+		{"product", "pricing/discounts#gone", "removed", Exact},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("changes = %+v, want %+v", got, want)
+	}
+}

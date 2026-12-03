@@ -141,7 +141,7 @@ func TestSpecDriftClaimsAndDeprecation(t *testing.T) {
 		!reflect.DeepEqual(got[0].Records, []string{claim, first, second}) {
 		t.Fatalf("unexpected deprecation: %+v", got)
 	}
-	if out := p.command(t, 0, "spec", "update"); !strings.Contains(out, "changed product:"+capCase) {
+	if out := p.command(t, 0, "spec", "update"); out != "advanced product: 2 unchanged pins to the follow commit\n" {
 		t.Fatalf("deprecation fixture did not update the pin: %s", out)
 	}
 	if got := specDriftJSON(t, p, 0, "--strict"); len(got) != 0 {
@@ -302,5 +302,110 @@ func TestSpecDriftAnApprovedRemovalIsOnlyOrphaned(t *testing.T) {
 	got := specDriftJSON(t, p, 0)
 	if len(got) != 1 || got[0].State != spec.Orphaned || got[0].Address != "product:"+unknownCase {
 		t.Fatalf("an absent scenario must be orphaned and nothing else: %+v", got)
+	}
+}
+
+func TestSpecDriftReportsUnpinnedApprovedCases(t *testing.T) {
+	p := newSpecProject(t)
+	const file = "pricing/discounts"
+	capOnly := strings.Split(pricingScenarios, "@case:unknown")[0]
+	p.markdown(t, "approved", capOnly)
+	p.command(t, 0, "spec", "update")
+	claim := driftRecord(t, p, "case-owner", capCase, false)
+	_, before := p.pin(t)
+
+	// A new case in a draft file is still being decided and is not reported.
+	p.markdown(t, "draft", pricingScenarios)
+	if got := specDriftJSON(t, p, 0, "--strict"); len(got) != 0 {
+		t.Fatalf("a new draft case produced findings: %+v", got)
+	}
+
+	p.markdown(t, "approved", pricingScenarios)
+	got := specDriftJSON(t, p, 1, "--strict", "--diff")
+	if len(got) != 1 || got[0].State != spec.Unpinned || got[0].Address != "product:"+unknownCase ||
+		got[0].Binding != spec.Exact || len(got[0].Records) != 0 ||
+		got[0].Detail != "approved unit at follow has no pin, and no record claims the file. "+spec.ChangedSpecAdvice ||
+		got[0].Diff != "--- lock\n+++ follow\n+ Context a cart\n+ Action an unknown code is applied\n+ Outcome the discount is 0%" {
+		t.Fatalf("unexpected unpinned report: %+v", got)
+	}
+
+	owner := driftRecord(t, p, "file-owner", file, true)
+	got = specDriftJSON(t, p, 0, "--cached")
+	if len(got) != 1 || got[0].State != spec.Unpinned || !reflect.DeepEqual(got[0].Records, []string{owner}) ||
+		got[0].Detail != "approved unit at follow has no pin. "+spec.ChangedSpecAdvice || got[0].Diff != "" {
+		t.Fatalf("unpinned case is not attributed to the file's lineage: %+v", got)
+	}
+	if out := p.command(t, 0, "spec", "drift"); !strings.HasPrefix(out, "unpinned product:"+unknownCase+" [exact] (records: "+owner+"): ") {
+		t.Fatalf("unexpected text finding: %s", out)
+	}
+	if _, after := p.pin(t); !bytes.Equal(before, after) {
+		t.Fatal("drift rewrote the lock")
+	}
+
+	// Pinning the case turns it into an ordinary pin without a record scenario.
+	if out := p.command(t, 0, "spec", "update"); !strings.Contains(out, "added product:"+unknownCase+" [exact]\n") ||
+		strings.Contains(out, "changed product:"+capCase) ||
+		!strings.Contains(out, "advanced product: 1 unchanged pin to the follow commit\n") {
+		t.Fatalf("update did not add the case or listed the unchanged one as changed: %s", out)
+	}
+	got = specDriftJSON(t, p, 0)
+	if len(got) != 1 || got[0].State != spec.Unclaimed || got[0].Address != "product:"+unknownCase ||
+		!reflect.DeepEqual(got[0].Records, []string{owner}) {
+		t.Fatalf("pinned case did not become unclaimed: %+v (claim %s)", got, claim)
+	}
+}
+
+func TestSpecDriftReportsUnpinnedProvenanceUnits(t *testing.T) {
+	p := newSpecProject(t)
+	p.configure(t, fmt.Sprintf("spec_sources: [{id: product, repo: %s, format: speckit}]\n", p.remote))
+	writeSpecFixture(t, p.upstream, specKitPath, specKitBody)
+	writeSpecFixture(t, p.upstream, "specs/004-accounts/spec.md", strings.Replace(specKitBody, "Approved", "Draft", 1))
+	p.commit(t)
+	p.command(t, 0, "spec", "update")
+	owner := driftRecord(t, p, "checkout-spec", "003-checkout", true)
+
+	const added = "- **FR-002**: The system MUST email   a receipt.\n"
+	for _, path := range []string{specKitPath, "specs/004-accounts/spec.md"} {
+		raw, err := os.ReadFile(filepath.Join(p.upstream, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeSpecFixture(t, p.upstream, path, strings.Replace(string(raw), "  for a submitted cart.\n", "  for a submitted cart.\n"+added, 1))
+	}
+	p.commit(t)
+	var unpinned []facet.SpecDriftFinding
+	for _, finding := range specDriftJSON(t, p, 0, "--diff") {
+		if finding.State == spec.Unpinned {
+			unpinned = append(unpinned, finding)
+		}
+	}
+	if len(unpinned) != 1 || unpinned[0].Address != "product:003-checkout#fr-002" || unpinned[0].Binding != spec.Provenance ||
+		!reflect.DeepEqual(unpinned[0].Records, []string{owner}) ||
+		unpinned[0].Diff != "--- lock\n+++ follow\n+ The system MUST email a receipt." {
+		t.Fatalf("unexpected unpinned provenance units: %+v", unpinned)
+	}
+}
+
+func TestSpecDriftStopHookReportsUnpinnedCaseOnce(t *testing.T) {
+	t.Setenv("CLAUDE_PLUGIN_DATA", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	p := newSpecProject(t)
+	p.markdown(t, "approved", strings.Split(pricingScenarios, "@case:unknown")[0])
+	p.command(t, 0, "spec", "update")
+	driftRecord(t, p, "case-owner", capCase, false)
+	p.markdown(t, "approved", pricingScenarios)
+	start := fmt.Sprintf(`{"cwd":%q,"session_id":"spec-unpinned","hook_event_name":"SessionStart","source":"startup"}`, p.root)
+	runSpecHook(t, p, "session-start", start)
+
+	payload := fmt.Sprintf(`{"cwd":%q,"session_id":"spec-unpinned","hook_event_name":"Stop"}`, p.root)
+	out := runSpecHook(t, p, "stop", payload)
+	var notice struct{ Decision, Reason string }
+	if err := json.Unmarshal(out, &notice); err != nil || notice.Decision != "block" ||
+		!strings.Contains(notice.Reason, "unpinned product:"+unknownCase+" [exact]") ||
+		!strings.HasSuffix(notice.Reason, spec.ChangedSpecAdvice) {
+		t.Fatalf("unexpected Stop notice: %v, %s", err, out)
+	}
+	if again := runSpecHook(t, p, "stop", payload); len(again) != 0 {
+		t.Fatalf("Stop repeated the notice: %s", again)
 	}
 }

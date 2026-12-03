@@ -11,6 +11,12 @@ intent:
     spanning unrelated products would give maintainers no useful place to act.
 contract:
   scenarios:
+    - id: read-independent-products
+      statement: |
+        Given a workspace listing independent checkouts and an optional local registry
+        When the maintainer compares the registries
+        Then each column uses its product name and the records from that member's configuration
+        And an unavailable checkout is reported with its product name and path
     - id: layout-comes-from-the-repository
       statement: |
         Given a project declaring its records directory and source directories
@@ -89,8 +95,29 @@ contract:
         When 'facet lint --registry' selects one of them
         Then the other registry still resolves its ids and anchors
         And only the selected registry's findings are reported
+    - id: declared-model-directories-have-ownership
+      statement: |
+        Given a project with DMN or BPMN configuration
+        When FACET loads .facetrc.yaml
+        Then a declared model directory defaults to rules for DMN or docs/bpmn for BPMN
+        And a declared section defaults to modeler ownership and exposes any explicit ownership, tool and URL
+        And an absent section leaves ownership undeclared
+    - id: model-directory-configuration-is-schema-checked
+      statement: |
+        Given a project with DMN or BPMN configuration
+        When .facetrc.yaml is validated against the shipped schema
+        Then the schema accepts default and explicit model directory settings
+        And it rejects invalid directory paths, ownership values, tool types and maintenance URLs
 verification:
   unit_tests:
+    - id: registry/workspace_test.go::TestWorkspaceReadsMemberConfiguration
+      proves: [read-independent-products]
+    - id: registry/models_test.go::TestModelConfigLoadsDeclaredSections
+      proves:
+        - declared-model-directories-have-ownership
+    - id: registry/models_test.go::TestModelConfigValidatesAgainstShippedSchema
+      proves:
+        - model-directory-configuration-is-schema-checked
     - id: registry/lint_registry_test.go
       proves:
         - each-registry-is-checked-separately

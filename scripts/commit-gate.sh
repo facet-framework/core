@@ -1,7 +1,9 @@
 #!/usr/bin/env sh
 # @facet: authoring/guardrails/commit-gate
 # @facet-role: primary
-# PreToolUse hook — the binary compares staged errors against HEAD.
+# @facet: authoring/guardrails/model-write-guard
+# @facet-role: related
+# PreToolUse hook — the binary checks model writes and compares staged errors against HEAD.
 # Without the binary, the fallback retains its strict whole-working-tree lint;
 # it cannot establish a revision baseline or distinguish existing errors.
 

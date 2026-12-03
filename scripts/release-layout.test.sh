@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
-# Exercise receipt-based public Core layout detection and the alternate layout.
+# Exercise public Core layout detection by its module and the alternate layout.
 # Each case checks the layout and tag prefix as well as rejection status.
-# Explicit public selection still requires a valid Core receipt.
+# Explicit public selection still requires the Core module.
 # @facet-ignore-file
 set -u
 
@@ -28,20 +28,21 @@ decide() {
 
 mkdir -p "$WORK/dev/cmd/facet-core" "$WORK/dev/facet-framework/core" \
   "$WORK/public/cmd/facet" "$WORK/bare/cmd/facet"
-printf '{"schema_version": 1, "product": "core", "version": "0.1.0", "files": []}\n' >"$WORK/public/PUBLIC-SOURCE-MANIFEST.json"
+printf 'module github.com/facet-framework/core\n\ngo 1.25\n' >"$WORK/public/go.mod"
+printf 'module example.com/other\n' >"$WORK/bare/go.mod"
 
 got=$(decide "$WORK/dev")
 [ "$got" = "0 development internal/core/" ] && pass "the complete alternate layout is detected" ||
   fail "development tree" "$got $(cat "$WORK/err")"
 
 got=$(decide "$WORK/public")
-[ "$got" = "0 public v" ] && pass "a Core receipt is the public layout with v tags" ||
+[ "$got" = "0 public v" ] && pass "the Core module with cmd/facet is the public layout with v tags" ||
   fail "public tree" "$got $(cat "$WORK/err")"
 
-# A public tree that lost its receipt: no fallback to development tag names.
+# A tree of another module: no fallback to development tag names.
 got=$(decide "$WORK/bare")
 if [ "$got" = "2 unset unset" ] && grep -q 'cannot tell the layout' "$WORK/err"; then
-  pass "a tree with neither a receipt nor the development marks stops, setting nothing"
+  pass "a tree with neither the Core module nor the development marks stops, setting nothing"
 else
   fail "a tree without marks stops" "$got $(cat "$WORK/err")"
 fi
@@ -52,13 +53,13 @@ got=$(decide "$WORK/half")
   fail "half a development tree stops" "$got"
 
 got=$(decide "$WORK/public" development)
-[ "$got" = "0 development internal/core/" ] && pass "FACET_RELEASE_LAYOUT=development is taken as named, even beside a receipt" ||
+[ "$got" = "0 development internal/core/" ] && pass "FACET_RELEASE_LAYOUT=development is taken as named, even in the Core module" ||
   fail "a pinned development layout" "$got $(cat "$WORK/err")"
 
 got=$(decide "$WORK/bare" public)
-[ "${got%% *}" = 2 ] && grep -q 'needs PUBLIC-SOURCE-MANIFEST.json' "$WORK/err" &&
-  pass "FACET_RELEASE_LAYOUT=public is refused without a receipt" ||
-  fail "a pinned public layout needs its receipt" "$got $(cat "$WORK/err")"
+[ "${got%% *}" = 2 ] && grep -q 'needs go.mod for module github.com/facet-framework/core' "$WORK/err" &&
+  pass "FACET_RELEASE_LAYOUT=public is refused outside the Core module" ||
+  fail "a pinned public layout needs the Core module" "$got $(cat "$WORK/err")"
 
 got=$(decide "$WORK/dev" sideways)
 [ "${got%% *}" = 2 ] && grep -q "is not development or public" "$WORK/err" &&
@@ -67,7 +68,7 @@ got=$(decide "$WORK/dev" sideways)
 
 # The tree this suite runs in is one of the two layouts. Which one is read from
 # the mark each layout carries, so the same suite holds in both.
-if [ -f "$ROOT/PUBLIC-SOURCE-MANIFEST.json" ]; then
+if [ -d "$ROOT/cmd/facet" ] && grep -qx 'module github.com/facet-framework/core' "$ROOT/go.mod"; then
   want="0 public v"
 else
   want="0 development internal/core/"

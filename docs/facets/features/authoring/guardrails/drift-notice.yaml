@@ -127,12 +127,31 @@ contract:
         Then it reports the changed address from the cache once per session
         And it tells the agent to report the requirement and recommend a work item
         And it emits no specification findings when no sources are declared
+    - id: report-unpinned-specification-case-from-cache
+      statement: |
+        Given a cached specification branch whose approved file gained a case that the lock does not pin
+        When the native Stop hook runs twice in one session
+        Then the first run reports the case as unpinned and tells the agent to report the requirement
+        And the second run does not repeat it
+    - id: codex-shell-edits-are-reported-for-their-worktree
+      statement: |
+        Given a Codex session started in a clean primary checkout
+        And a shell edit in a linked worktree with its workdir set there
+        When the native Stop hook reports the ensuing drift
+        Then the finding names the linked checkout and its changed file
+        And a later independent finding for the same record in the primary checkout is delivered
 verification:
   integration_tests:
     - id: "cli/spec_drift_cmd_test.go::TestSpecDriftStopHookReportsCachedMoveOnce"
       proves:
         - report-specification-drift-from-cache
+    - id: "cli/spec_drift_cmd_test.go::TestSpecDriftStopHookReportsUnpinnedCaseOnce"
+      proves:
+        - report-unpinned-specification-case-from-cache
   unit_tests:
+    - id: "cli/hook_worktree_regression_test.go::TestDriftNoticeAttributesCodexWorkdirToLinkedWorktree"
+      proves:
+        - codex-shell-edits-are-reported-for-their-worktree
     - id: "cli/hook_bounds_dedup_test.go::TestConcurrentNoticesClaimDeliveryOnce"
       proves:
         - concurrent-notices-claim-delivery-once

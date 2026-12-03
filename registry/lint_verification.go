@@ -144,3 +144,77 @@ func lintVerificationTargets(reg Registry, rep *Report, features []Record) {
 		}
 	}
 }
+
+// CheckProvesAnchored names the experimental check that binds every claimed
+// test file to a scenario anchor in its own text. It is off unless a project
+// sets it in lint.rules.
+const CheckProvesAnchored = "proves-anchored"
+
+// provesAnchoredEnabled reports whether the opt-in check runs.
+func (o LintOptions) provesAnchoredEnabled() bool {
+	s, ok := o.Rules[CheckProvesAnchored]
+	return ok && s != SeverityOff && !o.Skip[CheckProvesAnchored]
+}
+
+// lintProvesAnchored is the experimental, opt-in check that every claimed test
+// file carries an anchor for the scenario it is claimed to prove. A proves entry
+// names a test file and a scenario, but nothing in the file says so: delete one
+// test case and the entry keeps passing as long as the file exists. It reads
+// the test file itself — wherever it lives, inside the registry's sources or
+// not — and asks for a "@facet-proves:" line naming the scenario under an
+// "@facet:" tag of the same record. The question is per file and scenario: the
+// test name after '::' is not looked at, so the anchor proves the file still
+// speaks of the scenario, not that this one test case exists. A file that opts
+// out of anchor scanning, or a prose file, cannot carry an anchor and is
+// reported. A test file that does not exist is verification-targets' business
+// and stays silent here.
+//
+// @facet: registry/integrity/proof-references
+// @facet-role: related
+func lintProvesAnchored(reg Registry, rep *Report, features []Record) {
+	for _, rec := range features {
+		reported := map[string]bool{}
+		for _, p := range rec.Provenances() {
+			rel, ok := verificationPath(p.TestID)
+			if !ok {
+				continue
+			}
+			key := rel + "\x00" + p.Scenario
+			if reported[key] {
+				continue
+			}
+			data, err := readSelectedTest(reg, rel)
+			if err != nil {
+				continue
+			}
+			if contentProves(reg, rec.ID, rel, data, p.Scenario) {
+				continue
+			}
+			reported[key] = true
+			rep.add(Finding{
+				Severity: SeverityError,
+				Check:    CheckProvesAnchored,
+				ID:       rec.ID,
+				Path:     reg.Rel(rec.Path),
+				Message:  fmt.Sprintf("verification.%s %q proves %q, but %s carries no @facet-proves: anchor for it", p.Kind, p.TestID, p.Scenario, rel),
+				Hint:     fmt.Sprintf("add '@facet: %s' and '@facet-proves: %s' as comments directly at the test case, or drop the entry if that test is gone", rec.ID, p.Scenario),
+			})
+		}
+	}
+}
+
+// contentProves reports whether the test file's own text names the scenario in
+// the proves tag of an anchor of the record.
+func contentProves(reg Registry, id, rel string, data []byte, scenario string) bool {
+	for _, a := range ScanContent(rel, data) {
+		if a.ID != id || !a.BelongsTo(reg.Name) {
+			continue
+		}
+		for _, p := range a.Proves {
+			if p == scenario {
+				return true
+			}
+		}
+	}
+	return false
+}

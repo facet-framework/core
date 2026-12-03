@@ -40,6 +40,26 @@ contract:
             | at session start                 |
             | before context compaction        |
             | when a compacted session resumes |
+    - id: model-selection-in-authoring
+      statement: |
+        Given a feature contract drafted through the authoring or record-writer skill
+        When the agent decides how to describe a rule or workflow
+        Then the skill directs it to reference a DMN decision for a rule shared by two features or for at least two combined inputs that would need more than four cases, counted as scenarios or outline rows alike
+        And the skill directs it to reference a BPMN process for a workflow across at least two roles with an event or deadline wait or for a workflow connecting multiple features
+        And scenarios remain the default when neither model applies
+    - id: modeler-owned-authoring-proposal
+      statement: |
+        Given the authoring skill is in use and the model directory is maintained in a modeler
+        When a new or changed model is needed
+        Then the skill directs the agent to name the model, element and proposed change in the ticket and leave model edits to the modeler
+    - id: registry-owned-model-authoring
+      statement: |
+        Given the authoring skill is in use and the model directory is maintained with the registry
+        When a model needs an update
+        Then the skill calls for targeted edits that preserve diagram layout and extensions
+        And it directs creation of new BPMN processes that need layout to the modeler
+        And it requires an analyzed DMN table with no gaps or conflicts before claiming completeness
+        And it calls for rendering the edited model when the project's binary supports rendering
     - id: inert-without-adoption
       statement: |
         Given a project with no FACET records directory or specification sources

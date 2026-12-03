@@ -5,6 +5,19 @@
   "description": "Committed project layout for FACET, read from .facetrc.yaml at the repository root. Optional: a project that omits the file keeps the defaults. Declare either the single-registry fields or a registries block, never both.",
   "type": "object",
   "properties": {
+    "workspace": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "registry": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+        }
+      }
+    },
     "spec_sources": {
       "type": "array",
       "items": {
@@ -116,15 +129,50 @@
       },
       "additionalProperties": false
     },
-    "bpmn": {
+    "dmn": {
       "type": "object",
-      "description": "Project-wide BPMN reader configuration.",
+      "description": "Project-wide DMN model directory and ownership.",
       "properties": {
         "directory": {
           "type": "string",
           "pattern": "^(([A-Za-z0-9_][A-Za-z0-9_.-]*)(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)?$",
-          "description": "BPMN directory relative to repository root.",
+          "description": "DMN directory relative to the repository root. Omitted or empty uses rules.",
+          "default": "rules"
+        },
+        "maintained_by": {
+          "$ref": "#/$defs/modelMaintainer",
+          "default": "modeler"
+        },
+        "tool": {
+          "type": "string",
+          "description": "Name of the tool used to maintain models."
+        },
+        "url": {
+          "$ref": "#/$defs/modelMaintenanceURL"
+        }
+      },
+      "additionalProperties": false
+    },
+    "bpmn": {
+      "type": "object",
+      "description": "Project-wide BPMN model directory and ownership.",
+      "properties": {
+        "directory": {
+          "type": "string",
+          "pattern": "^(([A-Za-z0-9_][A-Za-z0-9_.-]*)(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)?$",
+          "description": "BPMN directory relative to the repository root. Omitted or empty uses docs/bpmn.",
           "default": "docs/bpmn"
+        },
+        "maintained_by": {
+          "$ref": "#/$defs/modelMaintainer",
+          "default": "modeler"
+        },
+        "tool": {
+          "type": "string",
+          "description": "Name of the tool used to maintain models."
+        },
+        "url": {
+          "$ref": "#/$defs/modelMaintenanceURL"
         }
       },
       "additionalProperties": false
@@ -237,6 +285,23 @@
           "type": "string",
           "minLength": 1,
           "description": "Regular expression matching one stable identifier. Default when absent: 'E\\d{4}' (for example, E1074). The pattern is a project convention, not a FACET concept — any project with stable identifiers in its scenario text can declare its own."
+        }
+      },
+      "additionalProperties": false
+    },
+    "lint": {
+      "type": "object",
+      "description": "Lint settings. Project-wide: one declaration applies to every registry, as with error_codes.",
+      "properties": {
+        "rules": {
+          "type": "object",
+          "description": "Severity per lint check, keyed by the check name 'facet lint --help' lists. 'off' stops the check from running, 'warning' and 'error' restate the severity of everything it reports. A check not listed keeps its built-in severity. A name that is no check is reported by 'facet lint' as a config error and otherwise ignored, and 'facet lint --skip' still wins for a single run. 'proves-anchored' is experimental and off unless set here.",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z-]*$"
+          },
+          "additionalProperties": {
+            "enum": ["off", "warning", "error"]
+          }
         }
       },
       "additionalProperties": false
@@ -441,6 +506,19 @@
     "description": "A top-level section this schema does not define belongs to an installed product, which reads and validates it. Core accepts it as long as it is a mapping, so a project that configures a product keeps working with a FACET build that does not carry the product."
   },
   "$defs": {
+    "modelMaintainer": {
+      "enum": [
+        "modeler",
+        "registry"
+      ],
+      "description": "Whether models are maintained in an external modeler or alongside FACET records."
+    },
+    "modelMaintenanceURL": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://[^/?#\\s]+(?:[/?#][^\\s]*)?$",
+      "description": "HTTPS URL for model maintenance or ownership."
+    },
     "relativeDir": {
       "type": "string",
       "minLength": 1,

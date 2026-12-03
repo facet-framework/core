@@ -101,9 +101,28 @@ shape() {
   esac
 }
 
-[ "$#" -ge 1 ] || die "usage: release-version.sh dev <YYYYMMDD> <counter> | rc <N> | release | full <version> <commit> | kind <version> | shape <version> | channel <kind>"
+[ "$#" -ge 1 ] || die "usage: release-version.sh dev <YYYYMMDD> <counter> | rc <N> | release | full <version> <commit> | kind <version> | shape <version> | channel <kind> | current [<root>]"
 command=$1
 shift
+
+# The version a tree releases: the first "## <version>" heading of CHANGELOG.md,
+# provided every other place that names the release agrees with it.
+current() {
+  _root=$1
+  _version=$(sed -n 's/^## \([0-9][^[:space:]]*\)[[:space:]]*$/\1/p' "$_root/CHANGELOG.md" 2>/dev/null | head -n 1)
+  [ -n "$_version" ] || die "$_root/CHANGELOG.md has no '## <version>' heading"
+  shape "$_version" >/dev/null
+  for _manifest in .claude-plugin/plugin.json .codex-plugin/plugin.json; do
+    _named=$(jq -r '.version // empty' "$_root/$_manifest" 2>/dev/null) ||
+      die "cannot read $_manifest"
+    [ "$_named" = "$_version" ] || die "$_manifest names $_named, CHANGELOG.md names $_version"
+  done
+  _named=$(sed -n 's/^FACET_VERSION="\${FACET_VERSION:-\([^}]*\)}"$/\1/p' "$_root/bin/facet" | head -n 1)
+  [ "$_named" = "$_version" ] || die "bin/facet names ${_named:-no version}, CHANGELOG.md names $_version"
+  _named=$(sed -n 's/^Version \*\*\([^*]*\)\*\*.*/\1/p' "$_root/README.md" | head -n 1)
+  [ "$_named" = "$_version" ] || die "README.md names ${_named:-no version}, CHANGELOG.md names $_version"
+  printf '%s\n' "$_version"
+}
 
 case "$command" in
 dev)
@@ -160,6 +179,10 @@ kind)
     die "'$1' is not a version this resolver produces for target $t"
     ;;
   esac
+  ;;
+current)
+  [ "$#" -le 1 ] || die "current takes at most a root directory"
+  current "${1:-$ROOT}"
   ;;
 channel)
   [ "$#" -eq 1 ] || die "channel needs exactly one kind"

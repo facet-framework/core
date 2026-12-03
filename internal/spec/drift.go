@@ -9,6 +9,7 @@ const (
 	SpecMoved  = "spec-moved"
 	Orphaned   = "orphaned"
 	Unclaimed  = "unclaimed"
+	Unpinned   = "unpinned"
 	Unmeasured = "unmeasured"
 	Deprecated = "deprecated"
 

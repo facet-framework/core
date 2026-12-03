@@ -19,6 +19,9 @@ import (
 
 const cacheName = ".facet/spec-cache"
 
+// Advanced is the change kind of a pin whose commit moved while its content stayed the same.
+const Advanced = "advanced"
+
 type Change struct {
 	Source  string
 	Address string
@@ -149,8 +152,12 @@ func snapshotChanges(source string, before, after LockedSource) []Change {
 		switch {
 		case !exists:
 			changes = append(changes, Change{source, address, "added", entry.Strength()})
-		case old.Commit != entry.Commit || old.Steps != entry.Steps || old.Context != entry.Context || old.Strength() != entry.Strength():
+		case old.Steps != entry.Steps || old.Context != entry.Context || old.Strength() != entry.Strength():
 			changes = append(changes, Change{source, address, "changed", entry.Strength()})
+		case old.Commit != entry.Commit:
+			// A full update moves every pin of the source to the new commit.
+			// Reporting those as changed would bury the cases whose content moved.
+			changes = append(changes, Change{source, address, Advanced, entry.Strength()})
 		}
 	}
 	for _, address := range sortedKeys(before.Scenarios) {

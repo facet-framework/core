@@ -5,27 +5,27 @@ id: delivery/distribution/public-core-release
 lifecycle: active
 intent:
   summary: |
-    Builds FACET Core from the verified export in the public Core repository
+    Builds FACET Core from the reviewed tree in the public Core repository
     and publishes the archives as a GitHub release.
 contract:
   scenarios:
-    - id: the-tree-matches-its-export-receipt
+    - id: the-tree-names-one-release-version
       statement: |
-        Given an exported Core tree with PUBLIC-SOURCE-MANIFEST.json at its root
-        When release-receipt.sh verify runs
-        Then it passes only when every listed file exists as a regular file with the declared sha256 and mode and git tracks nothing else
-        And a changed file, a changed mode or an extra tracked file is each named and fails the check
-        And paths are compared as written, so a non-ASCII, spaced or backslashed path verifies and a tracked path with a tab or a newline is named as extra
+        Given a Core tree
+        When release-version.sh current runs
+        Then it prints the version of the first CHANGELOG.md heading that names a version
+        And it refuses a tree whose .claude-plugin/plugin.json, .codex-plugin/plugin.json, bin/facet default or README.md names another version, naming the file
+        And it refuses a changelog without a versioned heading and a heading that is not a version
     - id: the-public-layout-packages-the-dispatcher-archives
       statement: |
-        Given the exported tree in the public layout, with the module github.com/facet-framework/core and the command at ./cmd/facet
-        When release-package-core.sh packages the receipt's version for .
+        Given the tree in the public layout, with the module github.com/facet-framework/core and the command at ./cmd/facet
+        When release-package-core.sh packages the tree's version for .
         Then the archives carry the names bin/facet asks for and the root LICENSE and NOTICE
         And the packaged binary reports <version>+g<commit>, distribution github-facet-framework-core, channel rc, its commit, dirty false and the commit time
         And packaging twice gives byte-identical output
     - id: the-dispatcher-installs-the-packaged-release
       statement: |
-        Given a packaged release and bin/facet with the default version the export wrote into it
+        Given a packaged release and bin/facet with the default version of its tree
         When bin/facet runs with only the packaged files reachable at github.com/<repo>/releases/download/v<version>/
         Then it requests exactly the host archive and checksums.txt, installs under dist/core/github-<owner>-<repo>/<platform>/<version> with install.json, current and selected
         And the installed binary reports the version, channel, commit and build time of release-manifest.json
@@ -38,7 +38,7 @@ contract:
         And a section without a single list entry, a development version, a missing section or two sections of the same version is refused, and no release is created without notes
     - id: public-tags-are-v-version
       statement: |
-        Given the export receipt at the repository root
+        Given the public Core tree
         When release-publish.sh checks or creates a tag and a release
         Then it accepts v<version> for Core only and refuses the development tag namespace
         And an rc is created as a pre-release under v<version>
@@ -53,7 +53,7 @@ contract:
         Given a push to main or a manual run
         When release.yml plans the release
         Then the plan refuses a ref other than main and waits for a successful ci.yml push run on that commit
-        And the plan requires the receipt, a candidate or stable version, release notes and a usable tag
+        And the plan requires one version named across the tree, a candidate or stable version, release notes and a usable tag
         And the publish job runs after the build and native checks, behind the release environment
         And the publish job attests the archives, then pushes the tag, then creates the GitHub release
         And dry runs and publishing runs queue in separate concurrency groups, none cancelling another
@@ -74,7 +74,7 @@ contract:
         And dry runs and runs without FACET_NPM_PUBLISH set to true skip dispatch
     - id: tag-requires-the-approved-release-pull-request
       statement: |
-        Given a Core candidate with a receipt version matching the Core version declaration
+        Given a Core candidate whose tree version matches the Core version declaration
         When release-publish.sh prepares the tag
         Then the checked-out commit must have exactly one parent and exactly one associated pull request that merged it from release/<version> to main in the same repository
         And an owner, member or collaborator other than the author must have an approval for that head as their latest review decision at merge time
@@ -124,6 +124,9 @@ contract:
         And a missing or empty NOTICE fails as well
 verification:
   unit_tests:
+    - id: scripts/release-version.test.sh
+      proves:
+        - the-tree-names-one-release-version
     - id: scripts/public-core-workflows.test.sh
       proves:
         - ci-green-requires-every-job
@@ -135,9 +138,10 @@ knowledge:
   prerequisite_knowledge:
     question: "What must a maintainer know first?"
     answer: |
-      The public tree is recorded by PUBLIC-SOURCE-MANIFEST.json at its root,
-      which lists the path, SHA-256 and mode of every file; the archives come from
-      delivery/distribution/core-release-packaging, run in the public layout.
+      The version is the first versioned heading of CHANGELOG.md; the plugin
+      manifests, bin/facet and README.md name the same version. The archives
+      come from delivery/distribution/core-release-packaging, run in the public
+      layout.
   not_for:
     question: "What does this not do?"
     answer: |
@@ -147,15 +151,15 @@ knowledge:
     question: "Where does a maintainer enter this?"
     answer: |
       .github/workflows/ci.yml and release.yml; locally,
-      sh scripts/release-receipt.sh verify checks an exported tree against its
-      receipt.
+      sh scripts/release-version.sh current prints the version the tree
+      releases or names the file that disagrees.
   common_pitfalls:
     question: "What is easy to get wrong?"
     answer: |
       A release section still marked unreleased, a release branch whose
       changelog has no entry, an environment not yet set up with reviewers,
       administrator bypass off and a main-only branch policy, or a NOTICE
-      naming notices the export does not ship: the release stops before
+      naming notices the tree does not ship: the release stops before
       anything is tagged. Moving FACET_GO_VERSION without a new third-party
       inventory collected with that Go stops licenses and every packaging run.
   success_signal:

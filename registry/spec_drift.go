@@ -139,6 +139,32 @@ func (r *SpecDriftReport) compare(source string, before, after spec.LockedSource
 			r.Findings = append(r.Findings, specDriftFinding(spec.Unclaimed, source, ref, current.Strength(), refs.lineage[fileRef], detail))
 		}
 	}
+	// A unit that an approved file gained at follow is a decided requirement
+	// that no pin covers yet. Without this finding it stays invisible until
+	// someone runs facet spec update, so drift would report changed rules but
+	// not new ones.
+	for _, address := range slices.Sorted(maps.Keys(after.Scenarios)) {
+		if _, pinned := before.Scenarios[address]; pinned {
+			continue
+		}
+		file, _, _ := strings.Cut(address, "#")
+		if after.Files[file].Status != "approved" {
+			continue
+		}
+		current := after.Scenarios[address]
+		ref := source + ":" + address
+		fileRef := source + ":" + file
+		detail := "approved unit at follow has no pin"
+		if len(refs.lineage[fileRef]) == 0 && len(refs.cases[ref]) == 0 {
+			detail += ", and no record claims the file"
+		}
+		finding := specDriftFinding(spec.Unpinned, source, ref, current.Strength(), append(slices.Clone(refs.cases[ref]), refs.lineage[fileRef]...), detail)
+		if diff {
+			// An empty pin of the same binding turns the diff into the unit's full steps or text.
+			finding.Diff = spec.LockedScenario{Binding: current.Binding, Sequence: &spec.Sequence{}}.FollowDiff(current)
+		}
+		r.Findings = append(r.Findings, finding)
+	}
 	for _, file := range slices.Sorted(maps.Keys(before.Files)) {
 		ref := source + ":" + file
 		if before.Files[file].Status != "deprecated" && after.Files[file].Status == "deprecated" && len(refs.files[ref]) != 0 {
@@ -150,7 +176,7 @@ func (r *SpecDriftReport) compare(source string, before, after spec.LockedSource
 func specDriftFinding(state, source, address string, binding spec.BindingStrength, records []string, detail string) SpecDriftFinding {
 	records = append([]string{}, records...)
 	slices.Sort(records)
-	if state == spec.SpecMoved || state == spec.Orphaned {
+	if state == spec.SpecMoved || state == spec.Orphaned || state == spec.Unpinned {
 		detail += ". " + spec.ChangedSpecAdvice
 	}
 	return SpecDriftFinding{State: state, Binding: binding, Source: source, Address: address, Records: slices.Compact(records), Detail: detail}

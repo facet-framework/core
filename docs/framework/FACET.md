@@ -472,6 +472,54 @@ contract:
 
 **Authorship:** The feature's owner. An agent MAY draft `states` from the model and MAY propose `scenarios` from cases it read in tests, and MUST NOT write `completeness: claimed` on a table it has not checked — a claim written by whoever did not look is the kind of promise §3.2.3's authorship note warns about.
 
+##### 3.2.4.1 Process references
+
+A feature MAY use `contract.processes` to point to the BPMN process or step
+that it participates in. The BPMN model is the source of the process. The
+reference adds context in the record and leaves the model unchanged.
+
+```yaml
+contract:
+  scenarios:
+    - id: discount-cap-applied
+      statement: |
+        Given a code that would produce more than 50% off
+        When the code is applied
+        Then the discount is exactly 50% of the subtotal
+  processes:
+    - id: apply-discount
+      model: docs/bpmn/checkout.bpmn
+      element: Task_ApplyDiscount
+      states: Applies the capped discount during checkout.
+      scenarios: [discount-cap-applied]
+```
+
+Each reference requires a stable kebab-case `id` unique among the feature's
+process references, a repository-relative `.bpmn` path in `model`, an
+`element` id and a one-line `states` description. The element MUST be a
+process, participant, subprocess or flow node. Lane ids are excluded.
+The optional `scenarios` lists the feature's scenarios that cover the
+referenced process or step. Core validates the reference shape. Resolving the
+file and checking the BPMN element type require BPMN-aware tooling.
+
+##### 3.2.4.2 Model directories and ownership
+
+The repository's `.facetrc.yaml` MAY declare a `dmn` and a `bpmn` section.
+`directory` is relative to the repository root and defaults to `rules` for
+DMN and `docs/bpmn` for BPMN. Model paths in records are relative to the
+repository root.
+
+A declared section defaults to `maintained_by: modeler` for models maintained
+in an external tool. Use `maintained_by: registry` for models maintained
+alongside the records. The optional `tool` names the modeler, and the optional
+`url` is an HTTPS location for model maintenance or ownership. Omitted sections
+leave ownership undeclared while readers can still use the default directories.
+
+The FACET agent hook denies file writes and shell writes with identifiable
+targets inside modeler-maintained directories. It names the maintenance tool
+and asks the agent to describe the proposed change in the ticket. Reads and
+writes to registry-maintained models go through.
+
 #### 3.2.5 Specification sources
 
 A feature scenario MAY declare one `specified_by` reference of the form
@@ -524,7 +572,7 @@ file as `unresolved`. Scenario and lineage references to deprecated files
 produce warnings. Draft and approved files can both be referenced.
 
 Specification drift compares pins with the configured branches (§5.4.9).
-Agents that see a changed or removed specification MUST report it and
+Agents that see a changed, added or removed specification MUST report it and
 recommend implementing it in an existing or new work item. Changes to the lock,
 records or code require authorisation through that work item. The specification
 repository is the source of the scenario. Report deviations or resolve them
@@ -1256,6 +1304,19 @@ declares `registries`, only the named registries may reference it.
 | `bmad` | `_bmad-output/implementation-artifacts` | BMAD v6 story Markdown, using the file stem as the spec ID | `provenance` |
 | `gauge` | `specs` | `.spec` and `.md` files, using their relative paths without extensions | `provenance` |
 
+A `facet-spec` file starts with YAML frontmatter between two `---` lines,
+validated against `spec.schema.json`. Its units are the scenarios in
+top-level fenced code blocks whose info string is exactly `gherkin`. Fences
+nested in lists or block quotes and fences with any other info string are not
+specification. A block without a `Feature` line takes the frontmatter `title`
+as its feature name, and `language` selects the Gherkin dialect of every
+block. Each scenario MUST carry exactly one `@case:<slug>` tag, or
+`@id:<slug>` when `case_tag` is `id`. The slug follows the record scenario id
+pattern and MUST be unique within the file. Background steps, including a
+Rule's Background, are pinned in the context digest. Nothing outside those
+blocks is pinned: no lint, drift or test finding reports a change to prose,
+headings or other code blocks.
+
 Plain Gherkin takes its language from the file dialect and is `approved`.
 Markdown with Gherkin is `approved` and uses the English dialect. It reads
 Gherkin headings, step bullets, indented tables, backtick fences for doc
@@ -1350,21 +1411,27 @@ use only the last fetched snapshot. The command MUST report:
 - `unclaimed` when a pinned case has no scenario reference and its file is
   approved at `follow`. Attribute the finding to every record whose
   `lineage.specified_by` names that file.
+- `unpinned` when a unit at `follow` is absent from the lock and its file is
+  approved at `follow`. This applies to every format, so provenance units are
+  reported with their `provenance` binding. A new unit in a draft file is not
+  reported. Attribute the finding to every record whose scenario references the
+  address or whose `lineage.specified_by` names that file.
 - `unmeasured` when the source cannot be fetched or read, including when no
   cached snapshot is available.
 - `deprecated` when a referenced pinned file becomes deprecated at `follow`.
 
 Each specification finding names its binding strength. When the source
 cannot be identified, the strength is `unknown`. Drift's `--json` emits
-state, source, address, binding, records and detail. `--diff` shows changes or
-removals in the normalised scenario sequence or provenance text. Findings are warnings by default. `--strict` fails on
+state, source, address, binding, records and detail. `--diff` shows changes,
+removals and unpinned units in the normalised scenario sequence or provenance
+text. Findings are warnings by default. `--strict` fails on
 any finding, and `FACET_STRICT_DEPS=1` fails on `unmeasured`. Usage and
 configuration errors fail independently of strict mode.
 
 For projects with specification sources, the native SessionStart hook refreshes
 the cache within a shared ten-second budget. Stop compares the cached snapshots
-offline and reports new `spec-moved`, `orphaned` and `unclaimed` addresses
-once per session. The reporting rule in §3.2.5 applies.
+offline and reports new `spec-moved`, `orphaned`, `unclaimed` and `unpinned`
+addresses once per session. The reporting rule in §3.2.5 applies.
 
 ## 6. The Agent Interface
 
