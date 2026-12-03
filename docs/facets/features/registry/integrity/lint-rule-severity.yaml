@@ -1,0 +1,115 @@
+schema_version: "0.1"
+id: registry/integrity/lint-rule-severity
+lifecycle: active
+intent:
+  summary: |
+    Lets a project set the severity of single lint checks in .facetrc.yaml
+    under lint.rules, as off, warning or error, so a check can be weakened or
+    switched off by a reviewed change instead of by turning CI off. The
+    setting is applied once, where findings are collected, so every check
+    honours it, and it is one map for the whole project, not one per registry.
+contract:
+  scenarios:
+    - id: a-rule-sets-the-severity-of-a-check
+      statement: |
+        Given lint.rules naming a check with warning or error
+        When 'facet lint' runs
+        Then every finding of that check carries that severity, in both
+        directions, and the run fails only when an error remains
+      post_state:
+        exit_code_with_warning: 0
+    - id: off-stops-the-check
+      statement: |
+        Given lint.rules naming a check with off
+        When 'facet lint' runs
+        Then the check reports nothing and is not run
+      post_state:
+        findings: 0
+    - id: unlisted-checks-keep-their-severity
+      statement: |
+        Given lint.rules naming some checks
+        When 'facet lint' runs
+        Then every check it does not name reports what it reported before
+    - id: an-unknown-check-or-severity-is-a-configuration-error
+      statement: |
+        Given lint.rules naming a check that does not exist, or a value other
+        than off, warning or error
+        When 'facet lint' runs
+        Then it reports an error of the check config naming the entry and
+        ignores the entry, while every other command ignores it silently,
+        because a misspelt rule would otherwise change nothing and still look
+        like one that holds, and a typo must not stop unrelated work
+    - id: a-rule-reaches-every-registry
+      statement: |
+        Given a project with several registries and one lint.rules map
+        When 'facet lint' runs
+        Then the map applies to the findings of every registry
+    - id: shared-claims-and-plugin-findings-follow-the-rules
+      statement: |
+        Given lint.rules naming a shared-claims check, shared-claims itself, or
+        plugin-lint
+        When 'facet lint' runs
+        Then the project-wide shared-claims findings and a plugin's findings
+        answer to the rule as the per-registry checks do
+    - id: the-write-hook-and-the-language-server-follow-the-rules
+      statement: |
+        Given lint.rules naming a check a saved record can trip
+        When the record-write hook or the language server judges the record
+        Then its findings carry the configured severity, and an off check is
+        silent
+    - id: skip-wins-for-one-run
+      statement: |
+        Given a check that lint.rules sets to error or leaves unlisted
+        When 'facet lint --skip <check>' runs
+        Then that check reports nothing for the run
+verification:
+  unit_tests:
+    - id: registry/lint_rules_test.go
+      proves:
+        - a-rule-sets-the-severity-of-a-check
+        - off-stops-the-check
+        - unlisted-checks-keep-their-severity
+        - an-unknown-check-or-severity-is-a-configuration-error
+        - a-rule-reaches-every-registry
+        - shared-claims-and-plugin-findings-follow-the-rules
+        - skip-wins-for-one-run
+  e2e_tests:
+    - id: cli/lint_rules_test.go::TestLintReportsAnUnknownCheckNameAndOtherCommandsIgnoreIt
+      proves:
+        - an-unknown-check-or-severity-is-a-configuration-error
+    - id: cli/lint_rules_test.go::TestWriteValidationFollowsLintRules
+      proves:
+        - the-write-hook-and-the-language-server-follow-the-rules
+    - id: cli/lint_rules_test.go::TestLSPDiagnosticsFollowLintRules
+      proves:
+        - the-write-hook-and-the-language-server-follow-the-rules
+knowledge:
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a per-registry or per-path switch. The map is project-wide; a check
+      that must stay quiet in one place is switched off for the whole project
+      or fixed there.
+
+      Not a replacement for --skip, which stays for a single run and wins over
+      the rule.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Setting a check to warning to get a green build and never coming back.
+      A warning never fails a run, so nothing reminds anybody.
+
+      Use each check's exact name when configuring its severity.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      The lint.rules key of .facetrc.yaml; 'facet lint --help' lists the
+      check names and docs/REGISTRIES-GUIDE.md describes the key.
+    derive_from:
+      - anchors
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-11-30"
+  depends_on:
+    - registry/integrity/record-validation

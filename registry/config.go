@@ -5,6 +5,7 @@ package facet
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -48,11 +49,17 @@ type Config struct {
 	TestFeaturePrefixes []string `yaml:"test_feature_prefixes"`
 
 	// ADR configures the project-wide directory read by the ADR plugin.
-	ADR  ADRConfig `yaml:"adr"`
-	BPMN ADRConfig `yaml:"bpmn"`
+	ADR ADRConfig `yaml:"adr"`
+
+	// A nil model section means the project has not declared ownership.
+	DMN  *ModelConfig `yaml:"dmn"`
+	BPMN *ModelConfig `yaml:"bpmn"`
 
 	SchemaVersion string            `yaml:"schema_version"`
 	Runners       map[string]Runner `yaml:"runners"`
+
+	// Workspace lists independently configured product registries to read together.
+	Workspace map[string]WorkspaceMember `yaml:"workspace"`
 
 	// Single-registry shorthand.
 	Records string   `yaml:"records"`
@@ -77,6 +84,10 @@ type Config struct {
 	// to one registry: a company-wide numbering convention spans every
 	// registry the same way it spans every team.
 	ErrorCodes errorCodesEntry `yaml:"error_codes"`
+
+	// Lint sets the severity of single lint checks, project-wide: one map for
+	// every registry, as with error_codes.
+	Lint lintEntry `yaml:"lint"`
 
 	// Forges names the forge behind a git host this tooling cannot recognise.
 	ForgeHosts map[string]string `yaml:"forges"`
@@ -110,11 +121,66 @@ func (c *Config) ADRDirectory() string {
 	return ADRReadDirectory
 }
 
+const (
+	defaultDMNDirectory  = "rules"
+	defaultBPMNDirectory = "docs/bpmn"
+
+	ModelMaintainedByModeler  = "modeler"
+	ModelMaintainedByRegistry = "registry"
+)
+
+// ModelConfig describes a declared model directory and where it is maintained.
+//
+// @facet: registry/layout/multi-registry
+// @facet-role: config
+type ModelConfig struct {
+	Directory    string `yaml:"directory"`
+	MaintainedBy string `yaml:"maintained_by"`
+	Tool         string `yaml:"tool"`
+	URL          string `yaml:"url"`
+}
+
+// DMNDirectory returns the project DMN directory, including for a nil Config.
+func (c *Config) DMNDirectory() string {
+	if c != nil && c.DMN != nil && c.DMN.Directory != "" {
+		return c.DMN.Directory
+	}
+	return defaultDMNDirectory
+}
+
+// BPMNDirectory returns the project BPMN directory, including for a nil Config.
 func (c *Config) BPMNDirectory() string {
-	if c != nil && c.BPMN.Directory != "" {
+	if c != nil && c.BPMN != nil && c.BPMN.Directory != "" {
 		return c.BPMN.Directory
 	}
-	return "docs/bpmn"
+	return defaultBPMNDirectory
+}
+
+func (m *ModelConfig) applyDefaults(section, directory string) error {
+	if m == nil {
+		return nil
+	}
+	if m.Directory == "" {
+		m.Directory = directory
+	}
+	if !ValidReadDir(m.Directory) {
+		return fmt.Errorf("invalid %s.directory", section)
+	}
+	switch m.MaintainedBy {
+	case "":
+		m.MaintainedBy = ModelMaintainedByModeler
+	case ModelMaintainedByModeler, ModelMaintainedByRegistry:
+	default:
+		return fmt.Errorf("invalid %s.maintained_by %q: expected modeler or registry", section, m.MaintainedBy)
+	}
+	if m.URL != "" {
+		u, err := url.Parse(m.URL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+			!strings.HasPrefix(m.URL, "https://") || strings.ContainsAny(m.URL, " \t\r\n") {
+			return fmt.Errorf("invalid %s.url: expected an HTTPS URL", section)
+		}
+	}
+	return nil
 }
 
 // HooksConfig is the optional 'hooks:' section of .facetrc.yaml.
@@ -287,8 +353,11 @@ func loadConfig(root, selected string, frozen *sourceview.ResolvedView, unresolv
 	if cfg.ADR.Directory != "" && !ValidReadDir(cfg.ADR.Directory) {
 		return nil, fmt.Errorf("%s: adr.directory %q must be a directory inside the repository, relative to its root", ConfigName, cfg.ADR.Directory)
 	}
-	if cfg.BPMN.Directory != "" && !ValidReadDir(cfg.BPMN.Directory) {
-		return nil, fmt.Errorf("invalid bpmn.directory")
+	if err := cfg.DMN.applyDefaults("dmn", defaultDMNDirectory); err != nil {
+		return nil, fmt.Errorf("%s: %w", ConfigName, err)
+	}
+	if err := cfg.BPMN.applyDefaults("bpmn", defaultBPMNDirectory); err != nil {
+		return nil, fmt.Errorf("%s: %w", ConfigName, err)
 	}
 	cfg.Path = path
 	cfg.root = root

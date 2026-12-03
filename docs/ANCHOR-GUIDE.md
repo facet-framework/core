@@ -330,6 +330,55 @@ only in code the registries share: [`REGISTRIES-GUIDE.md`](REGISTRIES-GUIDE.md).
 
 ---
 
+## Claiming a scenario in the test: `@facet-proves:`
+
+An `@facet-proves:` line directly under an `@facet:` tag names the scenarios
+of that record the file's code or tests are about, comma-separated:
+
+```go
+// @facet: workspace/search/palette
+// @facet-proves: open-from-keyboard, search-records
+```
+
+`anchor-proves` checks that every id named there is one of the record's
+`contract.scenarios`.
+
+### `proves-anchored` (experimental, off by default)
+
+A `verification.*[].proves` entry names a test file and a scenario, but nothing
+in the file says so: delete the one test case and the entry keeps passing for as
+long as the file exists. `proves-anchored` closes that gap. For every entry
+whose test file exists, the file must carry an `@facet:` tag of the same record
+followed by an `@facet-proves:` line naming the scenario. A missing anchor is a
+finding naming the record, the scenario and the test file. An entry whose file
+is missing is `verification-targets`' finding and stays silent here.
+
+The question is asked per file and scenario, not per test case. The name after
+`::` in the entry is not looked at, so an anchor anywhere in the file satisfies
+every entry of that record naming the scenario in that file. To catch a deleted
+test case, place the anchor directly at the test case it stands for, and keep
+one test file per scenario where that is practical.
+
+The file is read directly, wherever it lives: inside or outside the registry's
+`sources`, in a directory the scan skips. Two kinds of file cannot carry an
+anchor and are reported: a prose file (`.md`, `.txt`, …), which is never read
+for anchors, and a file carrying `@facet-ignore-file`, which opts out of
+anchor reading altogether.
+
+The check is experimental and runs only when a project opts in:
+
+```yaml
+# .facetrc.yaml
+lint:
+  rules:
+    proves-anchored: warning   # or error; off is the default
+```
+
+Try it with `warning` first: it asks for an anchor in every claimed test file,
+which an existing project does not have yet.
+
+---
+
 ## How many tags per feature
 
 - At least **one `primary` tag** is required for a record to be `lifecycle: active`.

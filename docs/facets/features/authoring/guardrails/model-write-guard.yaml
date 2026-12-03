@@ -1,0 +1,72 @@
+schema_version: "0.1"
+id: authoring/guardrails/model-write-guard
+lifecycle: active
+intent:
+  summary: |
+    Directs proposed changes to models maintained in a modeler to the ticket.
+    Projects can allow agent edits by declaring that models are maintained
+    alongside their FACET records.
+contract:
+  scenarios:
+    - id: modeler-owned-models-require-a-proposal
+      statement: |
+        Given a DMN or BPMN section in the repository's .facetrc.yaml with modeler ownership
+        When an agent uses a supported write tool on a model in the configured directory
+        Then the PreToolUse hook denies the write and directs the agent to propose the change in the ticket
+        And the reason names the model path and the configured tool or the modeler if no tool is named
+    - id: declared-sections-default-to-modeler
+      statement: |
+        Given a DMN or BPMN section without maintained_by
+        When an agent attempts to edit a model in its default directory
+        Then the hook denies the write using modeler ownership
+    - id: writes-outside-modeler-ownership-are-allowed
+      statement: |
+        Given a model in a registry-maintained directory or a model without a matching configuration section
+        When an agent attempts to edit the model
+        Then the model write guard allows the edit
+    - id: model-reads-and-unrelated-paths-are-allowed
+      statement: |
+        Given a modeler-owned model directory
+        When an agent reads or copies a model out of that directory or edits a file outside the declared scope
+        Then the model write guard allows the operation
+verification:
+  unit_tests:
+    - id: cli/hook_modelwrite_test.go::TestModelWriteGuardThroughHookCommand
+      proves:
+        - modeler-owned-models-require-a-proposal
+        - declared-sections-default-to-modeler
+        - writes-outside-modeler-ownership-are-allowed
+        - model-reads-and-unrelated-paths-are-allowed
+knowledge:
+  prerequisite_knowledge:
+    question: What configuration does the guard use?
+    answer: |
+      Declare dmn or bpmn in the repository root's .facetrc.yaml. A declared
+      section defaults to modeler ownership. The hook requires the FACET binary
+      available to the plugin.
+  not_for:
+    question: Where does this guard have no effect?
+    answer: |
+      The hook covers agent file-write tools and shell writes with statically
+      identifiable targets. It has no effect on edits made outside the agent
+      hooks. It does not evaluate scripts or resolve dynamic shell targets.
+  discoverability:
+    question: Where does the author encounter the guard?
+    answer: |
+      The FACET plugin runs the guard before agent writes, edits, patches and
+      shell commands. Ownership settings live in .facetrc.yaml.
+  common_pitfalls:
+    question: What happens if the model section or tool name is omitted?
+    answer: |
+      An absent model section leaves writes unguarded for that model type.
+      With a declared modeler section and no tool name the message says
+      "the modeler".
+  success_signal:
+    question: How can the author see that a modeler-owned file was protected?
+    answer: |
+      The attempted write is refused with a message naming the file and
+      directing the author to describe the proposal in the ticket.
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-11-29"

@@ -43,7 +43,23 @@ each is at.
 A project declaring no registries has one column and nothing to compare, so the
 command says so rather than printing a matrix of one.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			set := registrySetForCommand(cmd)
+			cfg, err := ConfigForCommand(cmd)
+			if err != nil {
+				return err
+			}
+			set := facet.RegistrySet(cfg.All())
+			if len(cfg.Workspace) > 0 {
+				products, err := cfg.WorkspaceRegistries()
+				if err != nil {
+					return err
+				}
+				set = nil
+				for _, product := range products {
+					reg := product.Registry
+					reg.Name = product.Product // coverage column label only
+					set = append(set, reg)
+				}
+			}
 			out := buildCoverage(set, onlyGaps)
 
 			if asJSON {

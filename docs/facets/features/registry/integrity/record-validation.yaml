@@ -147,12 +147,30 @@ contract:
         Then it passes
         And a rule missing a required field, with an unknown kind, an unknown field, a model path that is not a relative .dmn file, an id that is not kebab-case, or a completeness on a formula is an error naming business_rules
         And a record without the field passes and draws no finding about it
+    - id: process-references-are-schema-checked
+      statement: |
+        Given a schema 0.1 feature record with or without BPMN process references
+        When facet lint validates the record against the shipped schema
+        Then it accepts a well-formed process reference and accepts records that omit processes
+        And an invalid reference reports an error at contract/processes
+    - id: lifecycle-choice-has-one-diagnostic
+      statement: |
+        Given a feature record declaring both lifecycle and variants or omitting both
+        When facet lint validates it
+        Then it reports one error explaining that the record must declare exactly one of lifecycle or variants
+        And it still reports other schema violations on the record
 verification:
   integration_tests:
     - id: "cli/spec_update_cmd_test.go::TestSpecUpdateAndLintRootCommands"
       proves:
         - specification-conformance-runs-with-record-validation
   unit_tests:
+    - id: registry/lint_schema_test.go::TestLifecycleAndVariantsSchemaDiagnostic
+      proves:
+        - lifecycle-choice-has-one-diagnostic
+    - id: registry/models_test.go::TestProcessReferencesInSchema01
+      proves:
+        - process-references-are-schema-checked
     - id: registry/business_rules_test.go
       proves:
         - a-business-rule-is-schema-checked

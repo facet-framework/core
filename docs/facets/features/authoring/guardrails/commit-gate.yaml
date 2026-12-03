@@ -13,9 +13,8 @@ intent:
     The binary checks immutable Git blobs, including export-ignored files.
     Unstaged repairs cannot hide a staged defect. Compound commands, commit -a,
     path-selected commits, private ignored configuration or records, external
-    registry paths and symlinks are explicitly refused because this version
-    cannot verify their candidate tree. Stage changes separately and use a
-    plain git commit. The shell fallback retains strict whole-working-tree
+    registry paths and symlinks that fail to resolve inside the snapshot
+    are refused. Stage changes separately and use a plain git commit. The shell fallback retains strict whole-working-tree
     lint; comparison against HEAD requires the binary.
 
     FACET_SKIP_COMMIT_GATE=1 remains the explicit per-session escape hatch.
@@ -191,8 +190,24 @@ contract:
         Given Git configuration with an executable clean filter or reference-transaction hook
         When source-view verification constructs an isolated Git snapshot
         Then that snapshot path does not execute the configured helper
+    - id: tracked-internal-symlinks-are-linted
+      statement: |
+        Given a clean index containing a tracked relative symlink to a staged file
+        When staged lint or the commit gate checks the index
+        Then the symlink does not block lint or the commit
+    - id: symlinks-cannot-escape-the-snapshot
+      statement: |
+        Given a tracked symlink whose target leaves the snapshot through another link
+        When the commit gate checks the index
+        Then it identifies the unverifiable symlink and denies the commit
 verification:
   unit_tests:
+    - id: "cli/hook_commitgate_test.go::TestCommitGateLintsTrackedInternalSymlinks"
+      proves:
+        - tracked-internal-symlinks-are-linted
+    - id: "cli/hook_commitgate_test.go::TestCommitGateRejectsSymlinksEscapingSnapshotThroughAnotherLink"
+      proves:
+        - symlinks-cannot-escape-the-snapshot
     - id: "cli/hook_commitgate_sourceview_test.go::TestCommitGateSourceViewSwitchAndAdoptionWithoutLocalBindings"
       proves:
         - revision-policy-does-not-resolve-local-bindings

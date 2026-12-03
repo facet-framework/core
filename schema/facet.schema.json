@@ -78,6 +78,13 @@
             "$ref": "#/definitions/business_rule"
           },
           "description": "Business rules and formulas this feature applies, each kept in a DMN model and referenced here, never copied (FACET §3.2.4). The model is the source of the rule's logic; this entry names it, says in one line what it fixes, and links it to the scenarios that are cases of it. The core reads only these fields and never opens the model."
+        },
+        "processes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/process"
+          },
+          "description": "References to BPMN processes and steps this feature participates in (FACET §3.2.4.1). The model is the source of the process."
         }
       }
     },
@@ -1182,6 +1189,52 @@
           "required": [
             "completeness"
           ]
+        }
+      }
+    },
+    "process": {
+      "type": "object",
+      "required": [
+        "id",
+        "model",
+        "element",
+        "states"
+      ],
+      "additionalProperties": false,
+      "description": "A reference to an element in a BPMN model.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Stable kebab-case name, unique among this feature's process references."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^/\\\\\\x00-\\x1f]+(?:/[^/\\\\\\x00-\\x1f]+)*[.]bpmn$",
+          "not": {
+            "pattern": "^[A-Za-z]:|(^|/)[.]{1,2}/"
+          },
+          "description": "Path of the BPMN model from the repository root, ending in .bpmn."
+        },
+        "element": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id of a process, participant, subprocess or flow node inside the model. Lane ids are excluded."
+        },
+        "states": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One line saying what the referenced element does for this feature."
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "uniqueItems": true,
+          "description": "Ids of this feature's contract scenarios that cover the referenced process or step."
         }
       }
     },

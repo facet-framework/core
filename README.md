@@ -29,7 +29,7 @@ connects it to the source that implements it with `@facet:` comments. The
 `facet` command checks both directions: every active record has code, and
 every comment has a record.
 
-Version **0.1.0-rc.5**, specification edition **0.1.0**.
+Version **0.1.0-rc.6**, specification edition **0.1.0**.
 This is a release candidate; commands, flags, Go APIs, MCP tools and schemas
 may still change before 0.1.0.
 
@@ -38,7 +38,7 @@ may still change before 0.1.0.
 In the root of your project:
 
 ```sh
-npx facet-framework@0.1.0-rc.5 init
+npx facet-framework@0.1.0-rc.6 init
 ```
 
 `init` writes the record layout, schemas, specification, lint tools and a CI
@@ -52,16 +52,17 @@ that implements it with a `@facet: <domain>/<capability>/<feature>` comment. The
 Then check it:
 
 ```sh
-npx facet-framework@0.1.0-rc.5 lint
+npx facet-framework@0.1.0-rc.6 lint
 ```
 
 ## Install
 
-**npm** (Node.js 18+, Linux, macOS or Windows on x64 or arm64). Release
-candidates use the npm tag `next`, so name the version:
+**npm** (Node.js 18+, Linux, macOS or Windows on x64 or arm64). Core 0.1.0
+release candidates are published under the npm tag `latest`. Pin an exact
+version for reproducible installs:
 
 ```sh
-npm install --save-dev facet-framework@0.1.0-rc.5
+npm install --save-dev facet-framework@0.1.0-rc.6
 npx facet lint
 ```
 
@@ -70,7 +71,7 @@ npx facet lint
 per platform (`facet_<version>_<os>_<arch>`) and a `checksums.txt`:
 
 ```sh
-version=0.1.0-rc.5
+version=0.1.0-rc.6
 archive="facet_${version}_linux_amd64.tar.gz"
 base="https://github.com/facet-framework/core/releases/download/v${version}"
 curl -fsSLO "$base/$archive"
@@ -130,6 +131,7 @@ differences between the hosts.
 - [Authoring guide](docs/AUTHORING.md)
 - [Anchor guide](docs/ANCHOR-GUIDE.md)
 - [Registries guide](docs/REGISTRIES-GUIDE.md)
+- [Spec guide](docs/SPEC-GUIDE.md)
 - [Examples](examples/)
 - Go library: [`registry`](registry/) (unstable during the release candidates)
 

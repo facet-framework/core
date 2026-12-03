@@ -3,15 +3,22 @@
 
 # The variables are read by the scripts that source this file.
 # shellcheck disable=SC2034
+# The public Core tree is the Go module github.com/facet-framework/core with its
+# command in cmd/facet.
+release_layout_is_public() {
+  [ -d "$1/cmd/facet" ] && [ -f "$1/go.mod" ] &&
+    [ "$(sed -n 's/^module[[:space:]]\{1,\}//p' "$1/go.mod" | head -n 1)" = github.com/facet-framework/core ]
+}
+
 release_layout() {
   _layout=${FACET_RELEASE_LAYOUT:-}
   if [ -z "$_layout" ]; then
-    if [ -f "$1/PUBLIC-SOURCE-MANIFEST.json" ]; then
+    if release_layout_is_public "$1"; then
       _layout=public
     elif [ -d "$1/cmd/facet-core" ] && [ -d "$1/facet-framework/core" ]; then
       _layout=development
     else
-      echo "release-layout: cannot tell the layout of $1: no PUBLIC-SOURCE-MANIFEST.json (public) and no cmd/facet-core with facet-framework/core (development); restore the receipt or set FACET_RELEASE_LAYOUT" >&2
+      echo "release-layout: cannot tell the layout of $1: no go.mod for module github.com/facet-framework/core with cmd/facet (public) and no cmd/facet-core with facet-framework/core (development); set FACET_RELEASE_LAYOUT" >&2
       return 2
     fi
   fi
@@ -23,10 +30,8 @@ release_layout() {
     ATLAS_TAG_PREFIX=internal/atlas/
     ;;
   public)
-    # The receipt has to be present and name product core.
-    if ! [ -f "$1/PUBLIC-SOURCE-MANIFEST.json" ] ||
-      [ "$(jq -r '.product // empty' "$1/PUBLIC-SOURCE-MANIFEST.json" 2>/dev/null)" != core ]; then
-      echo "release-layout: the public layout needs PUBLIC-SOURCE-MANIFEST.json naming product core in $1" >&2
+    if ! release_layout_is_public "$1"; then
+      echo "release-layout: the public layout needs go.mod for module github.com/facet-framework/core and cmd/facet in $1" >&2
       return 2
     fi
     CORE_MAIN_PACKAGE=./cmd/facet

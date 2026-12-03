@@ -301,6 +301,7 @@ func materializeCommitTree(root, tree, dest string) error {
 		return err
 	}
 	reader := bufio.NewReader(bytes.NewReader(out))
+	var symlinks []string
 	for _, b := range blobs {
 		header, e := reader.ReadString('\n')
 		if e != nil {
@@ -324,9 +325,12 @@ func materializeCommitTree(root, tree, dest string) error {
 		if e = os.MkdirAll(filepath.Dir(b.path), 0700); e != nil {
 			return e
 		}
-		// Symlinks outside the snapshot would make both reports read mutable files.
 		if b.mode == "120000" {
-			return fmt.Errorf("cannot verify symlink %s", filepath.Base(b.path))
+			if e = os.Symlink(string(data), b.path); e != nil {
+				return e
+			}
+			symlinks = append(symlinks, b.path)
+			continue
 		}
 		mode := os.FileMode(0600)
 		if b.mode == "100755" {
@@ -336,6 +340,25 @@ func materializeCommitTree(root, tree, dest string) error {
 			return e
 		}
 	}
+	if len(symlinks) > 0 {
+		// Resolve links only after all blobs exist. Root.Stat follows link
+		// chains without allowing a lookup to leave the snapshot.
+		snapshot, err := os.OpenRoot(dest)
+		if err != nil {
+			return err
+		}
+		defer snapshot.Close()
+		for _, path := range symlinks {
+			relative, err := filepath.Rel(dest, path)
+			if err != nil {
+				return err
+			}
+			if _, err := snapshot.Stat(relative); err != nil {
+				return fmt.Errorf("cannot verify symlink %s: %w", relative, err)
+			}
+		}
+	}
+
 	return nil
 }
 

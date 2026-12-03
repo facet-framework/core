@@ -33,6 +33,7 @@ type hookInput struct {
 		FilePath string `json:"file_path"`
 		Command  string `json:"command"`
 		Cmd      string `json:"cmd"`
+		Workdir  string `json:"workdir"`
 		Offset   *int   `json:"offset"`
 		Limit    *int   `json:"limit"`
 	} `json:"tool_input"`
@@ -81,6 +82,12 @@ func newHookCmd() *cobra.Command {
 			}
 
 			in = normalizeHookInput(in)
+			if args[0] == "pre-tool-use" {
+				if reason := hookModelWriteReason(cmd, in); reason != "" {
+					hookContext{output: cmd.OutOrStdout()}.deny("PreToolUse", reason)
+					return nil
+				}
+			}
 			if in.ToolName == "apply_patch" {
 				dispatchPatchHook(cmd, args[0], in)
 				return nil
@@ -166,6 +173,13 @@ func resolveHookContextForEvent(cmd *cobra.Command, in hookInput, event string) 
 			return hookContext{root: root, selectedSourceView: sourceViewFlag(cmd), registries: hookRegistriesForCommand(cmd, root)}, true
 		}
 	}
+	if event == "stop" {
+		for _, root := range rememberedRoots(in.SessionID) {
+			if ctx := newHookContextForCommand(cmd, root); len(ctx.registries) > 0 {
+				return ctx, true
+			}
+		}
+	}
 	return hookContext{}, false
 }
 
@@ -218,19 +232,27 @@ func hookRootCandidates(cmd *cobra.Command, in hookInput) []string {
 		}
 	}
 
-	if looksLikeCommit(in.ToolInput.Command) {
-		base := in.CWD
-		if base == "" {
-			base = os.Getenv("CLAUDE_PROJECT_DIR")
-		}
-		if base == "" {
-			base = ResolveRoot(cmd)
-		}
+	base := in.CWD
+	if base == "" {
+		base = os.Getenv("CLAUDE_PROJECT_DIR")
+	}
+	if base == "" {
+		base = ResolveRoot(cmd)
+	}
+	workdir := in.ToolName == "Bash" && in.ToolInput.Workdir != ""
+	if workdir {
+		base = modelPathAt(base, in.ToolInput.Workdir)
+	}
 
+	if looksLikeCommit(in.ToolInput.Command) {
 		if named := commitRootCandidates(base, in.ToolInput.Command); len(named) > 0 {
 			add(named...)
 			return out
 		}
+	}
+	if workdir {
+		add(gitToplevel(base), base)
+		return out
 	}
 
 	if path := in.ToolInput.FilePath; path != "" {
@@ -901,6 +923,7 @@ func hookValidateRecord(ctx hookContext, reg facet.Registry, path string, sessio
 	if err != nil {
 		return
 	}
+	report = facet.ApplyLintRules(report, projectLintRules(reg.Root))
 	var msgs []string
 	var sizing []facet.Finding
 	for _, f := range report.Findings {
@@ -1305,7 +1328,7 @@ change (FACET spec 12.1). If they are behaviour-preserving, explain that review 
 Once that review is complete, 'facet drift accept' records the outcome.
 
 To have this judged rather than guessed, hand the diff to the drift-auditor
-subagent. Each record is reported here only once per session.`, strings.Join(findings, "\n"))
+subagent. Each record is reported once per checkout per session.`, strings.Join(findings, "\n"))
 	}
 	if len(removed) > 0 {
 		if b.Len() > 0 {
@@ -1371,14 +1394,14 @@ func referenceFindings(ctx hookContext, in hookInput, report facet.DriftReport) 
 			continue
 		}
 		id := hookQualified(ctx, c.Registry, c.ID)
-		if !noticeIsNew(in.SessionID, "reference:"+c.Kind+":"+id+":"+c.Path) {
+		if !noticeIsNew(in.SessionID, "reference:"+ctx.root+":"+c.Kind+":"+id+":"+c.Path) {
 			continue
 		}
-		out = append(out, "- "+id+" — "+describeReference(c))
+		out = append(out, "- "+id+" — "+describeReference(c)+" (checkout: "+ctx.root+")")
 	}
 	for _, p := range report.Unreadable {
-		if noticeIsNew(in.SessionID, "unreadable:"+p) {
-			out = append(out, "- "+p+" — its content at the baseline could not be read, so what it anchored is unknown")
+		if noticeIsNew(in.SessionID, "unreadable:"+ctx.root+":"+p) {
+			out = append(out, "- "+p+" — its content at the baseline could not be read, so what it anchored is unknown (checkout: "+ctx.root+")")
 		}
 	}
 	return out
@@ -1416,10 +1439,10 @@ func reportStaleReferences(ctx hookContext, in hookInput, report facet.DriftRepo
 	var out []string
 	for _, s := range report.StaleReferences {
 		id := hookQualified(ctx, s.Registry, s.ID)
-		if !noticeIsNew(in.SessionID, "moved:"+id+":"+s.Path) {
+		if !noticeIsNew(in.SessionID, "moved:"+ctx.root+":"+id+":"+s.Path) {
 			continue
 		}
-		out = append(out, fmt.Sprintf("- %s still names %s, now at %s", id, s.Path, s.RenamedTo))
+		out = append(out, fmt.Sprintf("- %s still names %s, now at %s (checkout: %s)", id, s.Path, s.RenamedTo, ctx.root))
 	}
 	return out
 }
@@ -1461,14 +1484,14 @@ func reportDriftFindings(ctx hookContext, in hookInput, report facet.DriftReport
 		if isPlannedIn(ctx, d.Registry, d.ID) {
 			continue
 		}
-		if !noticeIsNew(in.SessionID, "drift:"+id) {
+		if !noticeIsNew(in.SessionID, "drift:"+ctx.root+":"+id) {
 			continue
 		}
 		eligible = append(eligible, d)
 	}
 	notes := recordProductWarnings(ctx.root, ctx.registries, eligible, report.Baseline.Commit)
 	for i, d := range eligible {
-		findings = append(findings, fmt.Sprintf("- %s — changed: %s%s", hookQualified(ctx, d.Registry, d.ID), d.Path, notes[i]))
+		findings = append(findings, fmt.Sprintf("- %s — changed: %s (checkout: %s)%s", hookQualified(ctx, d.Registry, d.ID), d.Path, ctx.root, notes[i]))
 	}
 	return findings
 }
@@ -1755,4 +1778,15 @@ func setupHintIsNew(root string) bool {
 	}
 	f.Close()
 	return true
+}
+
+// projectLintRules reads lint.rules from the project's configuration, so the
+// record-write hook and the language server judge a record the way
+// 'facet lint' does. A configuration that cannot be read yields none.
+func projectLintRules(root string) map[string]facet.Severity {
+	cfg, err := facet.LoadConfigUnresolved(root)
+	if err != nil {
+		return nil
+	}
+	return cfg.LintRules()
 }
