@@ -1,4 +1,5 @@
-// Split fixture anchors so this file does not register them as product anchors.
+// Fixtures write @facet-proves: and data-facet-ref text, so every tag in them
+// is split and this file anchors nothing.
 
 package cli
 
@@ -11,24 +12,47 @@ import (
 	facet "github.com/facet-framework/core/registry"
 )
 
-const paletteRecordYAML = "schema_version: \"0.1\"\nid: workspace/search/palette\nlifecycle: active\nintent:\n  summary: |\n    Opens a command palette so a reader can jump to any record by name.\ncontract:\n  scenarios:\n    - id: open-from-keyboard\n      statement: |\n        Given a page\n        Then the palette opens from the keyboard\n    - id: search-records\n      statement: |\n        Given the palette\n        Then records can be searched\nverification:\n  unit_tests:\n    - id: \"src/palette.test.ts::opens\"\n      proves:\n        - open-from-keyboard\n        - search-records\nlineage:\n  owner:\n    team: web\n  created_at: \"2026-09-11\"\n"
-
+// rulesRepo is the palette repository with the claim for search-records
+// removed, so two elements name a scenario no test claims.
 func rulesRepo(t *testing.T, rules string) string {
 	t.Helper()
-	root := adoptedRepo(t, "workspace/search/palette")
-	write(t, filepath.Join(root, "docs/facets/features/workspace/search/palette.yaml"), paletteRecordYAML)
-	write(t, filepath.Join(root, "src/palette.test.ts"), "export {};\n")
-	write(t, filepath.Join(root, "src/palette.ts"), "// @"+"facet: workspace/search/palette\n// @facet-role: primary\n")
+	root := surfaceRepo(t, "workspace/search/palette#search-records")
+	body := strings.Replace(paletteRecordYAML, "        - search-records\n", "", 1)
+	write(t, filepath.Join(root, "docs/facets/features/workspace/search/palette.yaml"), body)
 	if rules != "" {
 		write(t, filepath.Join(root, ".facetrc.yaml"), "schema_version: \"0.1\"\nlint:\n  rules:\n"+rules)
 	}
 	return root
 }
 
+// With the real binary, lint.rules sets the severity of surface-refs-tested
+// as the exit code and the output show it, and --skip wins for one run.
+func TestLintRulesSetSurfaceRefsTestedSeverity(t *testing.T) {
+	out, code := runFacet(t, rulesRepo(t, ""), nil, "lint")
+	if code != 1 || !strings.Contains(out, "error: src/Results.vue:4:") {
+		t.Fatalf("default must be error, exit %d:\n%s", code, out)
+	}
+
+	out, code = runFacet(t, rulesRepo(t, "    surface-refs-tested: warning\n"), nil, "lint")
+	if code != 0 || !strings.Contains(out, "warning: src/Results.vue:4:") || strings.Contains(out, "error:") {
+		t.Fatalf("warning must not fail the run, exit %d:\n%s", code, out)
+	}
+
+	out, code = runFacet(t, rulesRepo(t, "    surface-refs-tested: off\n"), nil, "lint")
+	if code != 0 || strings.Contains(out, "which no test claims") {
+		t.Fatalf("off must report nothing, exit %d:\n%s", code, out)
+	}
+
+	out, code = runFacet(t, rulesRepo(t, "    surface-refs-tested: error\n"), nil, "lint", "--skip", "surface-refs-tested")
+	if code != 0 || strings.Contains(out, "which no test claims") {
+		t.Fatalf("--skip must win over the rule, exit %d:\n%s", code, out)
+	}
+}
+
 // proves-anchored is silent by default and, once enabled, names record,
 // scenario and test file; adding the anchor to the test file silences it.
 func TestLintProvesAnchoredIsOptIn(t *testing.T) {
-	root := rulesRepo(t, "")
+	root := surfaceRepo(t, "workspace/search/palette#search-records")
 	out, code := runFacet(t, root, nil, "lint")
 	if code != 0 || strings.Contains(out, "@facet-proves:") {
 		t.Fatalf("proves-anchored must be off by default, exit %d:\n%s", code, out)
@@ -59,9 +83,9 @@ func TestLintProvesAnchoredIsOptIn(t *testing.T) {
 
 // A misspelt rule is an error of lint alone: every other command still runs.
 func TestLintReportsAnUnknownCheckNameAndOtherCommandsIgnoreIt(t *testing.T) {
-	root := rulesRepo(t, "    provez: off\n")
+	root := rulesRepo(t, "    surface-refz: off\n")
 	out, code := runFacet(t, root, nil, "lint")
-	if code != 1 || !strings.Contains(out, `unknown check "provez"`) || !strings.Contains(out, "error: .facetrc.yaml") {
+	if code != 1 || !strings.Contains(out, `unknown check "surface-refz"`) || !strings.Contains(out, "error: .facetrc.yaml") {
 		t.Fatalf("lint must report the unknown name as an error, exit %d:\n%s", code, out)
 	}
 	if out, code := runFacet(t, root, nil, "registries"); code != 0 {
@@ -103,7 +127,7 @@ func TestRuleNamesMatchTheSkipList(t *testing.T) {
 // The check names of real findings, from a run that produces several kinds,
 // are all names lint.rules accepts.
 func TestEmittedCheckNamesAreRuleNames(t *testing.T) {
-	raw, _ := runFacet(t, rulesRepo(t, "    proves-anchored: warning\n"), nil, "lint", "--json")
+	raw, _ := runFacet(t, rulesRepo(t, ""), nil, "lint", "--json")
 	var rep facet.Report
 	if err := json.Unmarshal([]byte(raw), &rep); err != nil {
 		t.Fatalf("lint --json is not a report: %v\n%s", err, raw)

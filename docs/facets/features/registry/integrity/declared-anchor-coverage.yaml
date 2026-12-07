@@ -1,0 +1,117 @@
+# Generated from a FACET registry maintained outside this repository.
+# Propose changes through an issue or pull request; they are carried over at the next release.
+schema_version: "0.1"
+id: registry/integrity/declared-anchor-coverage
+lifecycle: active
+intent:
+  summary: |
+    Lets a project declare in .facetrc.yaml which files must carry an anchor,
+    then reports every such file without one and how many are anchored. A clean
+    lint then means the declared area is covered, which the neighbourhood
+    heuristics cannot promise.
+contract:
+  scenarios:
+    - id: a-required-file-without-an-anchor-is-warned
+      statement: |
+        Given anchors.required matches a scanned source file that carries no
+        @facet: anchor
+        When 'facet lint' runs
+        Then a missing-anchors warning names the file and its size, whatever
+        its directory or its size, because the declaration and not the
+        neighbours decides where an anchor belongs
+      post_state:
+        severity: warning
+    - id: exempt-and-unmatched-files-are-not-required
+      statement: |
+        Given a file that matches an anchors.exempt pattern, or no
+        anchors.required pattern
+        When coverage is measured
+        Then it is neither reported nor counted
+    - id: tests-empty-and-opted-out-files-are-never-required
+      statement: |
+        Given a test file, an empty file, or a file that declares
+        '@facet-ignore-file'
+        When coverage is measured
+        Then it is neither reported nor counted, as in the neighbourhood checks
+    - id: lint-prints-the-coverage
+      statement: |
+        Given a declared policy
+        When 'facet lint' runs
+        Then the summary states how many required files are anchored, and the
+        JSON report carries the same numbers under checked.anchor_coverage
+    - id: a-pattern-that-matches-nothing-is-reported
+      statement: |
+        Given an anchors.required pattern that selects no scanned file in any
+        registry
+        When 'facet lint' runs over the whole project
+        Then a missing-anchors warning names the pattern, because a typo or a
+        pattern outside 'sources' would otherwise make the coverage number
+        describe less than the declaration claims
+    - id: the-declaration-replaces-the-heuristics
+      statement: |
+        Given a declared anchors.required
+        When 'facet lint' runs
+        Then unanchored-hotspots and undocumented-directories do not run, so a
+        file is reported once and an exempt file not at all
+    - id: severity-follows-lint-rules
+      statement: |
+        Given lint.rules sets missing-anchors to error
+        When 'facet lint' runs
+        Then each missing anchor fails the run
+    - id: no-declaration-keeps-the-heuristics
+      statement: |
+        Given a project without an anchors block
+        When 'facet lint' runs
+        Then missing-anchors reports nothing, no coverage is printed, and
+        unanchored-hotspots and undocumented-directories run
+    - id: a-shared-file-counts-once
+      statement: |
+        Given several registries that scan the same file, through shared
+        sources or because one declares no sources
+        When 'facet lint' runs
+        Then the file is counted once and reported at most once, because it is
+        one file to anchor whichever registries read it
+    - id: a-narrowed-run-judges-only-its-registry
+      statement: |
+        Given 'facet lint --registry' narrows the run to one registry
+        When coverage is measured
+        Then only that registry's files are counted and no pattern is called
+        unmatched, because the other registries' files were not looked at
+    - id: the-message-ignores-file-size
+      statement: |
+        Given a required file that is already unanchored
+        When it grows or shrinks
+        Then the finding's message is unchanged, so the staged commit gate does
+        not read an edit to it as a new finding
+    - id: the-config-schema-requires-a-required-list
+      statement: |
+        Given an anchors block without 'required'
+        When the configuration is validated against its schema
+        Then the schema check reports it
+verification:
+  unit_tests:
+    - id: registry/anchor_coverage_test.go
+      proves:
+        - a-required-file-without-an-anchor-is-warned
+        - exempt-and-unmatched-files-are-not-required
+        - tests-empty-and-opted-out-files-are-never-required
+        - lint-prints-the-coverage
+        - a-pattern-that-matches-nothing-is-reported
+        - the-declaration-replaces-the-heuristics
+        - severity-follows-lint-rules
+        - no-declaration-keeps-the-heuristics
+        - the-config-schema-requires-a-required-list
+        - a-shared-file-counts-once
+        - a-narrowed-run-judges-only-its-registry
+        - the-message-ignores-file-size
+    - id: cli/lint_summary_test.go
+      proves:
+        - lint-prints-the-coverage
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-06"
+  superseded_by: null
+  depends_on:
+    - registry/layout/source-scanning
+    - registry/integrity/lint-rule-severity

@@ -853,3 +853,34 @@ func TestBuildSplitAccountsForEveryFileAndItsLines(t *testing.T) {
 		t.Fatalf("incomplete file/line partition: files=%d lines=%d seen=%v", built.Scan.Files, built.Scan.TotalLoc, seen)
 	}
 }
+
+func TestBuildCarriesRecordExtensionsBesideTheirRecord(t *testing.T) {
+	knowledge := "schema_version: \"0.1\"\nextends: tasks/create/quick-add\nknowledge:\n  common_pitfalls:\n    question: What goes wrong?\n"
+	reg := project(t, map[string]string{
+		".facetrc.yaml": "schema_version: \"0.1\"\nextensions:\n  knowledge: [knowledge]\n",
+		"docs/facets/features/tasks/create/quick-add.yaml":           quickAdd,
+		"docs/facets/features/tasks/create/quick-add.knowledge.yaml": knowledge,
+		"src/quick.ts": "// @facet: tasks/create/quick-add\nexport function quickAdd() {}\n",
+	})
+	corpus, err := Build(reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Records) != 1 {
+		t.Fatalf("extension files must not appear in records, got %v", corpus.Records)
+	}
+	main := "docs/facets/features/tasks/create/quick-add.yaml"
+	if got := corpus.RecordExtensions[main]["knowledge"]; got != knowledge {
+		t.Errorf("recordExtensions[%s][knowledge] = %q", main, got)
+	}
+	data, err := json.Marshal(corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"recordExtensions":{"`+main+`":{"knowledge":`) {
+		t.Errorf("the JSON must carry recordExtensions keyed by record path and suffix: %s", data)
+	}
+	if !strings.Contains(corpus.Facetrc, "extensions:") {
+		t.Error("the configuration travels in facetrc")
+	}
+}

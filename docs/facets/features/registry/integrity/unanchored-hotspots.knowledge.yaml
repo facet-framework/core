@@ -1,0 +1,56 @@
+schema_version: "0.1"
+extends: registry/integrity/unanchored-hotspots
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      That this is the one check that reads the repository rather than the
+      registry, and therefore the one that can be wrong about a file for
+      reasons the registry cannot express. A generated file, a vendored
+      snippet, a script nobody considers part of the product: all of them are
+      legitimately unanchored, and the answer to a false positive is
+      '@facet-ignore-file' in the file's head or '--skip unanchored-hotspots',
+      never a record written to silence it.
+
+      That it is a warning and never fails a run.
+
+      Record-outward checks can find a record with no anchor, an anchor with no
+      record or an implementation called only by tests, but cannot identify a
+      source file no record mentions.
+
+      An unanchored file alone is ordinary in most repositories; an unanchored
+      file surrounded by anchored neighbours is a question a maintainer can
+      answer. This makes the check silent before adoption and increasingly
+      informative as adoption proceeds, allowing it to run unconditionally.
+
+      The anchor scan already reads every source file; retaining scan data for
+      unanchored files makes the hotspot comparison possible without another
+      pass over their contents.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a coverage number. It says nothing about what share of the product
+      is documented — only that specific files stand out against their own
+      neighbours. A repository with nothing anchored produces no finding and
+      is not thereby in good shape.
+
+      Not for a project that declares anchors.required. The declaration says
+      where anchors belong, so this check does not run beside it;
+      registry/integrity/declared-anchor-coverage reports the gaps instead.
+
+      Not a judgement about the file. A large unanchored file may be
+      infrastructure that implements no feature at all. The finding is a
+      question, and 'nothing here is a feature' is a valid answer to it.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Anchoring the file to whichever record sounds closest, to clear the
+      warning. An anchor on the wrong file is worse than no anchor: it makes a
+      record claim code it does not describe, and nothing downstream can tell
+      that apart from a real one.
+  success_signal:
+    question: "How does the user know it worked?"

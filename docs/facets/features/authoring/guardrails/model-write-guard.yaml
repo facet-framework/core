@@ -37,35 +37,6 @@ verification:
         - declared-sections-default-to-modeler
         - writes-outside-modeler-ownership-are-allowed
         - model-reads-and-unrelated-paths-are-allowed
-knowledge:
-  prerequisite_knowledge:
-    question: What configuration does the guard use?
-    answer: |
-      Declare dmn or bpmn in the repository root's .facetrc.yaml. A declared
-      section defaults to modeler ownership. The hook requires the FACET binary
-      available to the plugin.
-  not_for:
-    question: Where does this guard have no effect?
-    answer: |
-      The hook covers agent file-write tools and shell writes with statically
-      identifiable targets. It has no effect on edits made outside the agent
-      hooks. It does not evaluate scripts or resolve dynamic shell targets.
-  discoverability:
-    question: Where does the author encounter the guard?
-    answer: |
-      The FACET plugin runs the guard before agent writes, edits, patches and
-      shell commands. Ownership settings live in .facetrc.yaml.
-  common_pitfalls:
-    question: What happens if the model section or tool name is omitted?
-    answer: |
-      An absent model section leaves writes unguarded for that model type.
-      With a declared modeler section and no tool name the message says
-      "the modeler".
-  success_signal:
-    question: How can the author see that a modeler-owned file was protected?
-    answer: |
-      The attempted write is refused with a message naming the file and
-      directing the author to describe the proposal in the ticket.
 lineage:
   owner:
     team: facet-framework

@@ -17,6 +17,27 @@ contract:
         injected into the session context
       post_state:
         additional_context_emitted: true
+    - id: frequent-glossary-terms-supplied
+      statement: |
+        Given a FACET registry defining glossary terms
+        When a supported agent session starts with the FACET binary available
+        Then the context includes terms and definitions ranked by whole-word
+        occurrences in feature summaries and scenario statements, including
+        terms beside Unicode punctuation
+        And equal counts follow glossary order
+        And the context points to the full glossary
+    - id: glossary-context-can-be-limited
+      statement: |
+        Given a FACET registry defining glossary terms
+        When a supported agent session starts with the FACET binary available
+        Then it receives up to 100 terms per registry by default
+        And hooks.session_glossary_limit in .facetrc.yaml can change the limit
+        And a limit of zero omits the glossary context
+    - id: a-fractional-glossary-limit-is-invalid
+      statement: |
+        Given hooks.session_glossary_limit is a fractional number
+        When FACET reads .facetrc.yaml
+        Then it rejects the limit as invalid
     - id: an-empty-adopted-registry-gets-the-working-rules
       statement: |
         Given an adopted FACET project whose registry holds no feature record yet
@@ -31,9 +52,25 @@ contract:
         Scenario Outline: Ask for decision records and edge-case scenarios throughout a session
           Given an agent session in an adopted FACET project
           When working rules are supplied <phase>
-          Then the rules ask for each design or architecture decision as a decision record with its context, the decision and the reason
+          Then the rules ask for a decision record only when at least two real alternatives were weighed and the choice binds future work
+          And the rules ask for it to give its context, the decision and the reason
           And the rules ask for the decision record to be listed in intent.decision_records of every record it shapes
+          And the rules state that a bug fix restoring intended behaviour, a refactor without a new rule or a single edge-case scenario needs none
           And the rules ask for each edge case as its own contract scenario
+
+          Examples:
+            | phase                            |
+            | at session start                 |
+            | before context compaction        |
+            | when a compacted session resumes |
+    - id: rules-keep-the-session-small
+      statement: |
+        Scenario Outline: Ask for anchors, record reads and lint in proportion to the change
+          Given an agent session in an adopted FACET project
+          When working rules are supplied <phase>
+          Then the rules ask for '@facet:' anchors only on code the change implements
+          And the rules ask for records to be read through the plugin's MCP tools, naming them, rather than with cat, sed or rg
+          And the rules ask for one 'facet lint --changed' when the work is done instead of a lint after each edit
 
           Examples:
             | phase                            |
@@ -197,12 +234,34 @@ contract:
         When the native SessionStart hook runs
         Then it fetches the configured follow branches within a shared time budget
         And it continues without reporting a refresh failure when a source is unreachable
+    - id: rules-carry-the-guide-for-adjusting-a-record
+      statement: |
+        Given an agent session in an adopted FACET project with one registry or several
+        When working rules are supplied <phase>
+        Then they include the guide for adjusting an existing record, naming scenario_upsert and verification_add as the default path
+        And the guide says the authoring skill, AUTHORING.md and the schema are not needed to add or change a scenario or a test reference
+        And it names lifecycle changes, removing a scenario or a verification entry, and edits to intent or knowledge as work for the authoring skill
+        And the guide says to correct a fact in a knowledge answer that the change made wrong
+        And the binary and the shell fallback supply the guide word for word alike
+        And the guide stays under 2,500 characters
+      examples:
+        - columns: [phase]
+          rows:
+            - [at session start]
+            - [before context compaction]
+            - [when a compacted session resumes]
 verification:
   integration_tests:
     - id: "cli/spec_drift_cmd_test.go::TestSpecDriftSessionStartHookBoundsUnreachableSource"
       proves:
         - refresh-specification-cache-with-a-deadline
   unit_tests:
+    - id: "cli/hook_glossary_test.go::TestSessionStartGlossaryRankingAndLimit"
+      proves:
+        - frequent-glossary-terms-supplied
+    - id: "registry/config_test.go::TestSessionGlossaryConfigRejectsNonIntegerLimits"
+      proves:
+        - a-fractional-glossary-limit-is-invalid
     - id: cli/hook_test.go
       proves:
         - session-context-injected
@@ -224,67 +283,17 @@ verification:
       proves:
         - an-empty-adopted-registry-gets-the-working-rules
         - rules-ask-for-decisions-and-edge-cases
+        - rules-keep-the-session-small
+        - rules-carry-the-guide-for-adjusting-a-record
     - id: cli/hook_setuphint_test.go
       proves:
         - setup-hint-in-unadopted-repo
         - setup-hint-is-not-shown-in-an-adopted-repo
         - setup-hint-needs-a-git-repo-that-is-not-home
         - setup-hint-is-given-once-per-repository
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-    answer: |
-      Claude Code or Codex, with the FACET plugin installed and enabled.
-
-      Record checks require an adopted FACET registry. An eligible Git
-      repository without adoption receives a one-time setup hint, which does
-      not start setup or enable record checking. Large rosters are bounded;
-      the shell fallback explains their omission when temporary storage is
-      unavailable and the notice fits the configured context budget.
-
-      The vocabulary matters: the hooks' messages assume you know what a
-      feature record is and what an '@facet:' anchor claims. No toolchain is
-      required — the hooks fall back to POSIX shell when no binary is present.
-  not_for:
-    question: "When is this the wrong tool for the job?"
-    answer: |
-      Not a replacement for CI. The hooks run only inside your session, so a
-      colleague without the plugin, a commit made from a web UI, or a merge
-      performed by a bot passes untouched. CI is the enforcement that binds
-      everyone; this makes the feedback arrive earlier for you.
-
-      Not a review of what a record says. The hooks check structure and
-      linkage — schema validity, whether anchors resolve — and never whether a
-      contract scenario actually describes the code.
-
-      Not a way to introduce FACET to a project. In a repository that has
-      not adopted FACET they do nothing, on purpose; the only thing a session says there
-      is a one-time pointer to the specification or minimal registry example and
-      the supported facet setup status command.
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    answer: |
-      Install and enable FACET in the agent host's plugin interface. The hooks
-      run automatically in supported sessions; 'facet lint' checks the registry
-      on demand. Session context points to the FACET specification for record
-      structure and 'facet lint --help' for validation options.
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Reading silence as a clean registry. In a project that never adopted
-      FACET, silence means nothing is watching at all.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      The session opens with a summary of the registry — record counts and the
-      working rules — instead of you having to explain the project's
-      conventions.
-
-      In an eligible repository without FACET, the one-time setup hint may
-      appear. It is guidance, not a registry check; later silence does not
-      establish that records have been checked.
+    - id: "cli/hook_rules_test.go::TestRecordGuideStaysShort"
+      proves:
+        - rules-carry-the-guide-for-adjusting-a-record
 lineage:
   owner:
     team: facet-framework

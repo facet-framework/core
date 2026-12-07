@@ -84,6 +84,12 @@ contract:
         kept waiting
       post_state:
         observed_ms_four_idle_cores: 12
+    - id: reject-truncated-index
+      statement: |
+        Given the index file ends before the declared metadata or vectors
+        When a reader opens the index
+        Then the reader rejects it without allocating for the missing bytes
+        And a previously loaded index remains available to the caller
 observation:
   slos:
     - name: "2× the documents costs between 1.2× and 3× the query time"
@@ -103,6 +109,9 @@ observation:
       query_source: "go benchmark, run on an unloaded machine"
 verification:
   unit_tests:
+    - id: rag/store_test.go::TestLoadFromLeavesStoreUnchangedWhenIndexIsTruncated
+      proves:
+        - reject-truncated-index
     - id: rag/chunk_test.go
       proves:
         - a-query-embedded-by-another-model-is-refused
@@ -119,19 +128,6 @@ verification:
     - id: cli/mcp_rag_test.go
       proves:
         - a-project-without-an-index-is-told-what-to-run
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-  not_for:
-    question: "When is this the wrong tool for the job?"
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-  success_signal:
-    question: "How does the user know it worked?"
 lineage:
   owner:
     team: facet-framework

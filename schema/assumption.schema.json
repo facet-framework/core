@@ -60,7 +60,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Feature IDs (domain/capability/feature) or policy IDs (policy/<domain>/<name>) that rely on this assumption.",
+      "description": "Policy IDs (policy/<domain>/<name>) that rely on this assumption. Existing feature IDs remain accepted. Declare new feature links on the feature in lineage.related_assumptions.",
       "default": []
     }
   },

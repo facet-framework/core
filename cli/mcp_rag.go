@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/facet-framework/core/rag"
 	"github.com/facet-framework/core/registry"
@@ -15,9 +16,10 @@ import (
 // @facet-role: related
 
 type ragQueryInput struct {
-	Query string `json:"query" jsonschema:"a natural-language question, in the words you would ask a colleague"`
-	Limit int    `json:"limit,omitempty" jsonschema:"how many chunks to return, default 5, maximum 20"`
-	Kind  string `json:"kind,omitempty" jsonschema:"restrict to \"record\" for FACET record text or \"doc\" for generated documentation"`
+	Query   string   `json:"query" jsonschema:"a natural-language question, in the words you would ask a colleague"`
+	Limit   int      `json:"limit,omitempty" jsonschema:"how many chunks to return, default 5, maximum 20"`
+	Kind    string   `json:"kind,omitempty" jsonschema:"restrict to \"record\" for FACET record text or \"doc\" for generated documentation"`
+	Include []string `json:"include,omitempty" jsonschema:"record extension suffixes whose text may be returned too, for example [\"knowledge\"]; omit for main records alone. There is no wildcard, and an undeclared suffix is an error"`
 }
 
 // ragHit is one result as the agent sees it.
@@ -54,6 +56,12 @@ func ragQuery(ctx context.Context, set facet.RegistrySet, in ragQueryInput) (rag
 	}
 
 	reg := set.Primary()
+	// Like feature_find, every registry searched must declare each suffix.
+	for _, r := range set {
+		if err := r.CheckInclude(in.Include); err != nil {
+			return ragQueryOutput{}, err
+		}
+	}
 	cfg, err := facet.LoadConfig(reg.Root)
 	if err != nil {
 		return ragQueryOutput{}, err
@@ -83,6 +91,9 @@ func ragQuery(ctx context.Context, set facet.RegistrySet, in ragQueryInput) (rag
 	out := ragQueryOutput{Hits: []ragHit{}, Model: store.Provider + "/" + store.Model, Chunks: store.Len()}
 	for _, h := range hits {
 		if in.Kind != "" && h.Kind != in.Kind {
+			continue
+		}
+		if h.Extension != "" && !slices.Contains(in.Include, h.Extension) {
 			continue
 		}
 		out.Hits = append(out.Hits, ragHit{

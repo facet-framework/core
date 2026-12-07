@@ -186,15 +186,19 @@ func mcpToolNames(t *testing.T, set facet.RegistrySet) []string {
 	return names
 }
 
-// The MCP tool list excludes record-writing tools so agents cannot assert
-// and then cite their own record through the read interface.
-func TestMCPServerExposesNoWriteToolsOverTheRegistry(t *testing.T) {
+// The MCP tool list is exact, so a new tool, and above all a new write, is
+// added on purpose. Records change through two tools only: scenario_upsert and
+// verification_add edit one scenario or test reference of an existing record
+// after validating the result, which is a patch an agent could write anyway,
+// minus the broken YAML. No tool creates, deletes or merges a record.
+func TestMCPServerWritesOnlyThroughTheListedTools(t *testing.T) {
 	names := mcpToolNames(t, indexedProject(t, true))
 
 	want := []string{
-		"anchor_list", "anchor_resolve", "feature_find", "feature_get", "rag_query", "read_facet", "registry_validate", "source_view_get",
+		"anchor_list", "anchor_resolve", "facet_statusline", "feature_find", "feature_get", "rag_query", "read_facet", "registry_validate", "source_view_get",
 		"glossary_commit", "glossary_get", "glossary_list", "glossary_propose",
 		"glossary_remove", "glossary_rename", "glossary_set",
+		"scenario_upsert", "verification_add",
 	}
 	slices.Sort(want)
 	sorted := append([]string(nil), names...)
@@ -212,7 +216,7 @@ func TestMCPServerExposesNoWriteToolsOverTheRegistry(t *testing.T) {
 		}
 		for _, verb := range []string{"write", "create", "update", "delete", "set_", "put", "edit", "remove"} {
 			if strings.Contains(name, verb) {
-				t.Fatalf("tool %q looks like a write tool; the registry is read-only over MCP", name)
+				t.Fatalf("tool %q looks like a write tool; records change only through scenario_upsert and verification_add", name)
 			}
 		}
 	}

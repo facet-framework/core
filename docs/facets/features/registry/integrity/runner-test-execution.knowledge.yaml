@@ -1,0 +1,18 @@
+schema_version: "0.1"
+extends: registry/integrity/runner-test-execution
+knowledge:
+  not_for:
+    question: "What evidence does this deliberately not invent?"
+    answer: |
+      A global process pass alone supplies no feature evidence.
+      Scenario evidence requires a direct case binding. JUnit without file attributes and Go without local package/test bindings
+      remain unmeasured. A passing file or selected test shows that the test ran
+      and passed, not that its assertions check every clause of the scenario;
+      that review is a separate step and is never created automatically. A
+      passing run does not certify that the tests would catch every possible
+      defect in the code.
+  discoverability:
+    question: "Where does the user enter this flow?"
+    answer: "facet test; --only facet|runner selects reports and --json keeps stdout structured"
+    derive_from:
+      - anchors

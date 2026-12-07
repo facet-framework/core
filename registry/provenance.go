@@ -215,6 +215,14 @@ func BuildArtifact(reg Registry, feature, subjectPath string, gen Generator, slo
 		return a, fmt.Errorf("record for %s: %w", feature, err)
 	}
 	a.Inputs = append(a.Inputs, Input{Role: "record", URI: reg.Rel(recPath), Digest: Digest{SHA256: recSum}})
+	// The record's extension files are part of the record the artifact was
+	// generated from; a change to any of them makes it stale as well.
+	for _, suffix := range reg.Extensions.Suffixes() {
+		extPath := ExtensionPath(recPath, suffix)
+		if sum, err := HashFile(extPath); err == nil {
+			a.Inputs = append(a.Inputs, Input{Role: "record", URI: reg.Rel(extPath), Digest: Digest{SHA256: sum}})
+		}
+	}
 
 	for _, p := range AnchorPaths(AnchorsByID(anchors)[feature]) {
 		sum, err := HashFile(p)

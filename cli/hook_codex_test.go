@@ -255,7 +255,7 @@ func TestCodexCompactSessionStartReconstructsPersistentRules(t *testing.T) {
 	if shell.HookSpecificOutput.HookEventName != "SessionStart" {
 		t.Fatalf("shell wrong event: %+v", shell)
 	}
-	for _, text := range []string{"Carrying forward:", "Ground all five Knowledge slots", "Run 'facet lint'", "demo/thing/widget"} {
+	for _, text := range []string{"Carrying forward:", "Ground all five Knowledge slots", "Run 'facet lint --changed'", "demo/thing/widget"} {
 		if !strings.Contains(shell.HookSpecificOutput.AdditionalContext, text) {
 			t.Fatalf("shell lost %q: %+v", text, shell)
 		}

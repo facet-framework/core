@@ -363,16 +363,71 @@ func (h hookContext) resolves(a facet.Anchor, claiming []facet.Registry) bool {
 
 // decisionAndEdgeCaseRules asks for the two kinds of knowledge a record's
 // features and scenarios do not capture on their own: why a design was chosen,
-// and the cases outside the normal flow. The shell fallbacks in
-// scripts/session-start.sh and scripts/pre-compact.sh carry the same text.
+// and the cases outside the normal flow. The decision rule carries a threshold
+// because without one an agent wrote a decision record for a plain bug fix,
+// with no alternative weighed and nothing decided for later work. The shell
+// fallbacks in scripts/session-start.sh and scripts/pre-compact.sh carry the
+// same text.
 const decisionAndEdgeCaseRules = `
-- Record each design or architecture decision as a decision record in the
-  ADR directory (docs/adr unless .facetrc.yaml sets adr.directory): its
-  context, the decision and the reason for it. List it in
-  'intent.decision_records' of every record it shapes.
+- Write a decision record only when at least two real alternatives were
+  weighed and the choice binds future work. Put it in the ADR directory
+  (docs/adr unless .facetrc.yaml sets adr.directory) with its context, the
+  decision and the reason for it, and list it in 'intent.decision_records' of
+  every record it shapes. A bug fix that restores intended behaviour, a
+  refactor without a new rule, or a single edge-case scenario needs none.
 - Write each edge case as its own contract scenario: a boundary, a rejected
   input, a conflict or an exception to the normal flow. When the reason for
   the rule is known, state it in the scenario.`
+
+// workflowRules says how to work with the registry without flooding the
+// session: anchors only where this change implements something, records read
+// through the MCP tools rather than dumped whole with shell commands, and one
+// lint of the change at the end instead of a whole-registry lint after every
+// edit. Each rule answers an observed cost: agents anchored functions they
+// had not changed, read records with cat and sed hundreds of times, and a
+// single 'facet lint' run put several hundred kilobytes of warnings about
+// unrelated records into the context. The shell fallbacks carry the same text.
+const workflowRules = `
+- Place '@facet:' anchors only on code this change implements. Never anchor
+  untouched code as a side task.
+- Read records through the plugin's MCP tools (feature_find, feature_get,
+  read_facet for part of a large record, anchor_resolve, anchor_list) rather
+  than cat, sed or rg over the records directory.
+- Do not run 'facet lint' after each edit. Run 'facet lint --changed' once
+  when the work is done, before handing it over or opening a pull request.`
+
+// recordGuide is the whole authoring guide for the most common record change:
+// an existing record follows a behaviour change. Without it, agents read the
+// authoring guide, the authoring, anchoring and before-pr skills and parts of
+// the schema in every session, about 60,000 characters, to add one scenario.
+// It names the record-editing MCP tools as the default path and says when the
+// long documents are needed at all. scripts/hook-lib.sh carries the same text
+// for the shell fallbacks (facet_record_guide).
+const recordGuide = `Adjusting an existing record (the common case):
+- Use the MCP tools scenario_upsert and verification_add. Each changes one
+  record, keeps its comments and layout, validates it before writing and
+  returns a diff; on an error it writes nothing and names the error.
+- A scenario is {id, statement, examples?}. The id is kebab-case, unique in
+  the record and stable: keep it when only the wording changes. The statement
+  is Given / When / Then lines (And for more) for one observable behaviour.
+  Examples are an optional table for an outline,
+  [{name, columns: [a, b], rows: [["x", "y"]]}]; each column fills its <a>
+  placeholder in the statement.
+- Changed behaviour edits its scenario; a new edge case is a new scenario in
+  the same record. Write a new record only for a named capability that no
+  record covers yet (check with feature_find). For decision records, the
+  threshold above applies.
+- If the change makes a fact in a knowledge answer wrong (a limit, a name, a
+  step), correct that fact in the same change, in the file that holds the
+  answer. This needs no skill.
+- verification_add takes kind (unit_tests, property_tests, integration_tests
+  or e2e_tests), test as "path/to/test_file::test name" and proves: the
+  scenario ids the test body exercises. Read the test before naming them.
+- The authoring skill, AUTHORING.md and the schema are not needed to add or
+  change a scenario or a test reference. Use them to create a record or a
+  record type, to change lifecycle (planned to active, deprecated,
+  superseded_by), to remove a scenario or a verification entry, or to
+  rewrite intent or knowledge.`
 
 // hookSessionStart tells the session what the registry looks like and which
 // rules apply, replacing the CLAUDE.md boilerplate a consumer would maintain.
@@ -382,8 +437,14 @@ func hookSessionStart(ctx hookContext) {
 	expireNotices(30 * 24 * time.Hour)
 	var b strings.Builder
 	var total int
+	var glossaryContext strings.Builder
+	cfg, configErr := facet.LoadConfigUnresolved(ctx.root)
 	for _, reg := range ctx.registries {
-		total += summariseRegistry(ctx, reg, &b)
+		features, _ := reg.LoadFeatures()
+		total += summariseRegistry(ctx, reg, features, &b)
+		if configErr == nil {
+			appendSessionGlossary(&glossaryContext, reg, features, cfg.SessionGlossaryLimit())
+		}
 	}
 	if total == 0 {
 		// An adopted registry without records is where the first features,
@@ -410,6 +471,7 @@ Working rules:
   cannot answer it, and flag the missing owner input outside the YAML.
   Never invent owner facts, permissions, entry points or usage history.`)
 	b.WriteString(decisionAndEdgeCaseRules)
+	b.WriteString(workflowRules)
 
 	if ctx.multi() {
 		b.WriteString(`
@@ -424,7 +486,7 @@ Working rules:
   needs an anchor in code that registry alone claims.`)
 	}
 
-	b.WriteString("\n\nUse the FACET specification for record structure and 'facet lint --help' for validation.")
+	b.WriteString("\n\n" + recordGuide)
 
 	// The project's own authoring conventions, if it keeps any — named here so
 	// the agent reads the same document a reviewer and 'facet conventions' do.
@@ -434,14 +496,32 @@ Working rules:
 	// with a search for the file that answers it.
 	appendIndex(&b, ctx)
 
+	b.WriteString(glossaryContext.String())
 	ctx.emit("SessionStart", b.String())
+}
+
+func appendSessionGlossary(b *strings.Builder, reg facet.Registry, features []facet.Record, limit int) {
+	if limit <= 0 {
+		return
+	}
+	glossary, err := facet.LoadGlossary(reg.GlossaryPath())
+	if err != nil {
+		return
+	}
+	terms := glossary.FrequentTerms(features, limit)
+	if len(terms) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\n\nProject glossary (%s). Read this file or use glossary_list and glossary_get for the full definitions.\n", reg.Rel(reg.GlossaryPath()))
+	for _, entry := range terms {
+		fmt.Fprintf(b, "- %s: %s\n", entry.Term, strings.Join(strings.Fields(entry.Definition), " "))
+	}
 }
 
 // summariseRegistry appends one registry's shape to the session summary and
 // returns how many records it holds.
-func summariseRegistry(ctx hookContext, reg facet.Registry, b *strings.Builder) int {
-	features, err := reg.LoadFeatures()
-	if err != nil || len(features) == 0 {
+func summariseRegistry(ctx hookContext, reg facet.Registry, features []facet.Record, b *strings.Builder) int {
+	if len(features) == 0 {
 		return 0
 	}
 
@@ -540,8 +620,7 @@ func hookPreCompact(ctx hookContext, session string) {
   cannot answer it, and flag the missing owner input outside the YAML.
   Never invent owner facts, permissions, entry points or usage history.`)
 	b.WriteString(decisionAndEdgeCaseRules)
-	b.WriteString(`
-- Run 'facet lint' before committing; the commit gate runs it anyway.`)
+	b.WriteString(workflowRules)
 
 	if ctx.multi() {
 		var names []string
@@ -551,6 +630,7 @@ func hookPreCompact(ctx hookContext, session string) {
 		fmt.Fprintf(&b, "\n\nRegistries: %s. Ids are global — the same id in two of them is the SAME\nfeature with a record in each, so reuse it rather than inventing one. Shared\ncode proves no presence; qualify its anchor as '<registry>:<id>'.",
 			strings.Join(names, ", "))
 	}
+	b.WriteString("\n\n" + recordGuide)
 
 	for _, reg := range ctx.registries {
 		if vm, err := facet.LoadVariantMap(reg.VariantMapPath()); err == nil && vm.Configured() {
@@ -646,6 +726,9 @@ func largeRegistryIndex(ctx hookContext) string {
 		base := filepath.Join(reg.RecordsDir, "features")
 		_ = filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() || filepath.Ext(path) != ".yaml" {
+				return nil
+			}
+			if _, _, extension := facet.SplitExtensionPath(path); extension {
 				return nil
 			}
 			rel, err := filepath.Rel(base, path)
@@ -768,7 +851,7 @@ func hookPostToolUse(ctx hookContext, in hookInput) {
 		if id := reg.IDForPath(path); id != "" {
 			clearNotices(in.SessionID, anchorNotice(reg, id, ""))
 		}
-		hookValidateRecord(ctx, reg, path, in.SessionID)
+		hookValidateRecord(ctx, reg, path)
 		return
 	}
 	hookRefreshPrivateAnchors(path)
@@ -811,7 +894,7 @@ func hookBashPostToolUse(ctx hookContext, in hookInput) {
 		}
 	}
 	if capped {
-		contexts = append(contexts, fmt.Sprintf("More than %d changed files carry FACET anchors; only the first %d were\nchecked after this command. Run 'facet lint' for the rest.", bulkMaxFiles, bulkMaxFiles))
+		contexts = append(contexts, fmt.Sprintf("More than %d changed files carry FACET anchors; only the first %d were\nchecked after this command. 'facet lint --changed' covers the rest when the work is done.", bulkMaxFiles, bulkMaxFiles))
 	}
 	if len(contexts) > 0 {
 		ctx.emit("PostToolUse", strings.Join(contexts, "\n\n"))
@@ -904,7 +987,7 @@ func repoRootOf(path string) string {
 // reports on something other than the record being saved or has its findings
 // thrown away by the caller, and each costs a walk of the tree or of git.
 func recordSaveSkips(errorsOnly bool) map[string]bool {
-	skip := map[string]bool{"orphan-ids": true, "orphan-records": true, "registry-refs": true, "test-only-anchors": true, "lost-anchors": true}
+	skip := map[string]bool{"orphan-ids": true, "orphan-records": true, "registry-refs": true, "test-only-anchors": true, "lost-anchors": true, facet.CheckMissingAnchors: true, facet.CheckSchemaCopies: true}
 	if errorsOnly {
 		for _, c := range []string{"created-at-history", "unclaimed-tests", "unanchored-hotspots", "undocumented-directories"} {
 			skip[c] = true
@@ -913,9 +996,15 @@ func recordSaveSkips(errorsOnly bool) map[string]bool {
 	return skip
 }
 
+// hookValidateRecord reports the hard errors of the record just written, and
+// nothing else. Warnings, sizing questions included, wait for the
+// 'facet lint --changed' run at the end of the work: delivered on every save
+// they were read, re-read and acted on mid-task, which cost more context than
+// the errors they sat beside.
+//
 // @facet: authoring/guardrails/write-validation
 // @facet-role: primary
-func hookValidateRecord(ctx hookContext, reg facet.Registry, path string, session string) {
+func hookValidateRecord(ctx hookContext, reg facet.Registry, path string) {
 	if filepath.Ext(path) != ".yaml" && filepath.Ext(path) != ".yml" {
 		return
 	}
@@ -925,19 +1014,8 @@ func hookValidateRecord(ctx hookContext, reg facet.Registry, path string, sessio
 	}
 	report = facet.ApplyLintRules(report, projectLintRules(reg.Root))
 	var msgs []string
-	var sizing []facet.Finding
 	for _, f := range report.Findings {
-		if filepath.Join(reg.Root, f.Path) != path {
-			continue
-		}
-		if f.Severity == facet.SeverityWarning {
-
-			if f.Check == "sizing" {
-				sizing = append(sizing, f)
-			}
-			continue
-		}
-		if f.Severity != facet.SeverityError {
+		if filepath.Join(reg.Root, f.Path) != path || f.Severity != facet.SeverityError {
 			continue
 		}
 		msg := "- " + f.Message
@@ -950,17 +1028,6 @@ func hookValidateRecord(ctx hookContext, reg facet.Registry, path string, sessio
 	if len(msgs) > 0 {
 		ctx.emit("PostToolUse", fmt.Sprintf("FACET record %s has problems that need fixing now:\n%s",
 			ctx.tag(reg, reg.Rel(path)), strings.Join(msgs, "\n")))
-		return
-	}
-
-	// Emit sizing feedback once per record and session, avoiding repeated
-	// notices for successive saves of the same record.
-	for _, f := range sizing {
-		if !noticeIsNew(session, "sizing:"+f.ID) {
-			continue
-		}
-		ctx.emit("PostToolUse", fmt.Sprintf("FACET record %s: %s\n%s\n\nThis is a question, not a defect — a record may exceed the band with reason. If it is mis-sized, the fix is cheapest now, before the id is anchored and depended on.",
-			ctx.tag(reg, reg.Rel(path)), f.Message, f.Hint))
 	}
 }
 
@@ -1187,19 +1254,20 @@ func hookPreToolUse(ctx hookContext, in hookInput) {
 
 %s
 
-Fix the records or the anchors, then commit again. Run 'facet lint' for the full
-report.
+Fix the records or the anchors, then commit again. Run 'facet lint --staged' for
+the full report of this check.
 
 %s`, strings.Join(lines, "\n"), commitGateEscape))
 }
 
 // commitGateEscape describes the host environment required for the bypass.
-// The gate inherits the environment in which Claude Code was started; a
-// FACET_SKIP_COMMIT_GATE=1 prefix on a git command cannot reach the hook and
-// is refused as an unverifiable selection.
+// The gate inherits the environment in which the agent host (Claude Code or
+// Codex) was started; a FACET_SKIP_COMMIT_GATE=1 prefix on a git command
+// cannot reach the hook and is refused as an unverifiable selection.
 const commitGateEscape = `To commit anyway, FACET_SKIP_COMMIT_GATE=1 must be set in the
-environment Claude Code was started with. Prefixing it to the git command does
-not reach this gate. An agent cannot set it: ask the person running the session.`
+environment the agent session (Claude Code or Codex) was started with.
+Prefixing it to the git command does not reach this gate. An agent cannot
+set it: ask the person running the session.`
 
 // gitValueOptions lists git options that consume the next argument. Their
 // values must be skipped to find the subcommand: in git -C /path commit,
@@ -1287,26 +1355,40 @@ func hookStop(ctx hookContext, in hookInput) {
 		if driftNoticeOff(c.root) {
 			continue
 		}
-		reviewRoots = append(reviewRoots, c.root)
-		specNotices = append(specNotices, hookSpecDrift(c, in.SessionID)...)
+		checkoutSpecNotices := hookSpecDrift(c, in.SessionID)
+		specNotices = append(specNotices, checkoutSpecNotices...)
+		if len(checkoutSpecNotices) > 0 {
+			reviewRoots = append(reviewRoots, c.root)
+		}
 		if len(c.registries) == 0 {
 			continue
 		}
 		report, err := facet.ComputeDrift(c.root, c.registries, "")
 		if err != nil {
 			unknown = append(unknown, fmt.Sprintf("- %s: the anchor scan failed (%v)", c.root, err))
+			reviewRoots = append(reviewRoots, c.root)
 			continue
 		}
-		findings = append(findings, reportDriftFindings(c, in, report)...)
-		stale = append(stale, reportStaleReferences(c, in, report)...)
-		removed = append(removed, referenceFindings(c, in, report)...)
-		unknown = append(unknown, baselineFindings(c, in, report)...)
-		productNotices = append(productNotices, productStopNotices(c, in.SessionID, report.Baseline)...)
-	}
-	if len(findings) == 0 && len(stale) == 0 && len(removed) == 0 && len(unknown) == 0 && len(productNotices) == 0 {
-		if len(specNotices) > 0 {
-			ctx.emitStopReview(formatHookSpecNotices(specNotices))
+		checkoutFindings := reportDriftFindings(c, in, report)
+		checkoutStale := reportStaleReferences(c, in, report)
+		checkoutRemoved := referenceFindings(c, in, report)
+		checkoutUnknown := baselineFindings(c, in, report)
+		checkoutProductNotices := productStopNotices(c, in.SessionID, report.Baseline)
+		if len(checkoutFindings)+len(checkoutStale)+len(checkoutRemoved)+len(checkoutUnknown)+len(checkoutProductNotices) > 0 {
+			reviewRoots = append(reviewRoots, c.root)
 		}
+		findings = append(findings, checkoutFindings...)
+		stale = append(stale, checkoutStale...)
+		removed = append(removed, checkoutRemoved...)
+		unknown = append(unknown, checkoutUnknown...)
+		productNotices = append(productNotices, checkoutProductNotices...)
+	}
+	if len(reviewRoots) == 0 {
+		return
+	}
+	locations := "\n\nFACET review locations:\n- " + strings.Join(dedupe(reviewRoots), "\n- ")
+	if len(findings) == 0 && len(stale) == 0 && len(removed) == 0 && len(unknown) == 0 && len(productNotices) == 0 {
+		ctx.emitStopReview(formatHookSpecNotices(specNotices) + locations)
 		return
 	}
 
@@ -1376,8 +1458,8 @@ that reads fine either way.`, strings.Join(dedupe(stale), "\n"))
 	if len(productNotices) > 0 {
 		b.WriteString("\n\n" + strings.Join(productNotices, "\n\n"))
 	}
-	fmt.Fprintf(&b, "\n\nFACET review locations:\n- %s", strings.Join(dedupe(reviewRoots), "\n- "))
-	b.WriteString("\n\nAfter reviewing, check the current FACET status with 'facet drift --json' in the affected repository or worktree. If the facet binary is unavailable, report that the status check could not run and base the scoped review on the listed files and records; do not claim a clean status. A deduplicated notice is not evidence that drift is resolved. Then send a complete, self-contained final response to the user's original task again: lead with the task result and retain relevant deliverables, links, verification results and remaining limitations. Update any earlier claims invalidated by the review or subsequent edits; do not claim checks passed unless they ran. Include the FACET review outcome briefly after the task result, including unresolved or unrelated changes and any failed status check. Do not finish with only a drift acknowledgement or refer the user to an earlier response. Review unrelated changes without modifying them or accepting a baseline outside the authorized scope.")
+	b.WriteString(locations)
+	b.WriteString("\n\nAfter reviewing, check the current FACET status with 'facet drift --json' in the affected repository or worktree, and once the work is done run 'facet lint --changed' there as the end-of-work check. If the facet binary is unavailable, report that the status check could not run and base the scoped review on the listed files and records; do not claim a clean status. A deduplicated notice is not evidence that drift is resolved. Then send a complete, self-contained final response to the user's original task again: lead with the task result and retain relevant deliverables, links, verification results and remaining limitations. Update any earlier claims invalidated by the review or subsequent edits; do not claim checks passed unless they ran. Include the FACET review outcome briefly after the task result, including unresolved or unrelated changes and any failed status check. Do not finish with only a drift acknowledgement or refer the user to an earlier response. Review unrelated changes without modifying them or accepting a baseline outside the authorized scope.")
 	if len(specNotices) > 0 {
 		b.WriteString("\n\n" + formatHookSpecNotices(specNotices))
 	}

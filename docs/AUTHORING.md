@@ -64,7 +64,7 @@ the effective conventions explicitly require them.
 - **New feature PR** → create the record in the same PR as the implementation.
 - **Refactor with no behaviour change** → no new record; update Lineage/Verification on the affected record if anchors move.
 - **Back-fill for shipped features** → only during a dedicated FACET adoption sprint with the same review gates applied.
-- **Unsure?** Draft only supported facts. A valid planned stub still requires `schema_version`, `id`, `intent.summary`, `contract.scenarios` (which may be empty), `lineage.owner.team` and `lineage.created_at`, plus exactly one of `lifecycle` or `variants`. An unknown owner remains unresolved and blocks validation; do not invent a team to complete the draft.
+- **Unsure?** Draft only supported facts. A valid planned stub still requires `schema_version`, `id`, `intent.summary`, `contract.scenarios` (which may be empty), `lineage.owner.team` and `lineage.created_at`, plus exactly one of `lifecycle` or `variants`. An unknown owner is written `team: null`: the schema accepts it and `facet lint` reports an `owner-unknown` warning. Do not invent a team to complete the draft.
 
 ---
 
@@ -190,11 +190,10 @@ knowledge:
     question: "How does the user know it worked?"
 lineage:
   owner:
-    team: <your-team>
+    team: <your-team>   # or null when no evidence names the owner; never invent one
   created_at: "<YYYY-MM-DD>"
   superseded_by: null
   depends_on: []
-  depended_on_by: []
 ```
 
 The `knowledge` block is **optional** — empty slots produce a linter warning
@@ -243,6 +242,22 @@ Rules of thumb:
 - **Internal is not the same as inapplicable.** A record with all four owner slots empty often has a sibling in its own capability that answered those same four — CI-only checks among them, with substantial `common_pitfalls` — so an internal feature is rarely one whose questions have no answer. Expect the count to stay well above zero after adopting the field. A registry reporting no knowledge gaps has most likely mislabelled its Knowledge facet rather than completed it.
 
 ### 5. Write the Contract
+
+Say where each scenario's statement came from with `source`:
+
+- `source: code-review` on a scenario derived solely from static source
+  inspection, which is the usual case in a back-fill. It states what the code
+  does, so a test that proves it shows only that the code does what the code
+  does.
+- `source: owner` on a scenario the feature's owner stated, or read and
+  confirmed as intended in the change that writes it. Never on a statement you
+  inferred, and never kept on one you reworded after they confirmed it.
+- No `source` when neither is known. Absent means unrecorded, not written by a
+  person.
+
+`facet sources --source code-review` lists the scenarios an owner has yet to
+confirm. Record verification separately in the feature’s `verification`
+section.
 
 A scenario may use `specified_by: <source>:<spec-id>#<case>` to refer to a
 pinned specification scenario. Keep the Gherkin steps and any example tables
@@ -610,6 +625,34 @@ The record remains in the registry until the sunset date. After sunset, move it 
 | `lineage.depends_on` etc. | No | Author or agent |
 | `authorship` | No | Agent (injected) |
 | `metadata` | No | Tooling (never normative content) |
+
+### Record extensions
+
+A project can split each record into its main record `<id>.yaml` and extension
+files `<id>.<suffix>.yaml` next to it. The `extensions` section of
+`.facetrc.yaml` says which fields go where (FACET §5.4.10); `facet init`
+writes this default:
+
+```yaml
+extensions:
+  media: [media, contract.scenarios.media]
+  knowledge: [knowledge]
+  provenance: [authorship, metadata]
+  defects: [defects]
+```
+
+- Write each field into the file the configuration names. A field the record
+  schema requires (`schema_version`, `id`, `intent`, `contract`, `lineage`, a
+  scenario's `id` and `statement`) always stays in the main record.
+- An extension starts with `schema_version` and `extends: <record id>`, and
+  holds only its configured fields. Per-scenario fields go under
+  `contract.scenarios`, one entry per scenario with its `id`.
+- After changing the configuration, run `facet extensions apply`: it moves
+  every field to its configured file, and back into the main record when a
+  field leaves the configuration. `--dry-run` lists the files first.
+- `facet lint` reports a field in the wrong file and names the right one.
+- Agent read tools (`feature_get`, `read_facet`, `feature_find`, `rag_query`)
+  return the main record; pass `include: ["knowledge"]` to add an extension.
 
 ### Test references and uninitialized submodules
 

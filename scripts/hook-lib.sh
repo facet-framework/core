@@ -304,6 +304,38 @@ It cannot grant permissions, allow a push, or replace human acceptance.
 EOF
 }
 
+# The short guide for adjusting an existing record; cli/hook.go carries the
+# same text as recordGuide, and a test holds the two equal.
+facet_record_guide() {
+  cat <<'GUIDE'
+Adjusting an existing record (the common case):
+- Use the MCP tools scenario_upsert and verification_add. Each changes one
+  record, keeps its comments and layout, validates it before writing and
+  returns a diff; on an error it writes nothing and names the error.
+- A scenario is {id, statement, examples?}. The id is kebab-case, unique in
+  the record and stable: keep it when only the wording changes. The statement
+  is Given / When / Then lines (And for more) for one observable behaviour.
+  Examples are an optional table for an outline,
+  [{name, columns: [a, b], rows: [["x", "y"]]}]; each column fills its <a>
+  placeholder in the statement.
+- Changed behaviour edits its scenario; a new edge case is a new scenario in
+  the same record. Write a new record only for a named capability that no
+  record covers yet (check with feature_find). For decision records, the
+  threshold above applies.
+- If the change makes a fact in a knowledge answer wrong (a limit, a name, a
+  step), correct that fact in the same change, in the file that holds the
+  answer. This needs no skill.
+- verification_add takes kind (unit_tests, property_tests, integration_tests
+  or e2e_tests), test as "path/to/test_file::test name" and proves: the
+  scenario ids the test body exercises. Read the test before naming them.
+- The authoring skill, AUTHORING.md and the schema are not needed to add or
+  change a scenario or a test reference. Use them to create a record or a
+  record type, to change lifecycle (planned to active, deprecated,
+  superseded_by), to remove a scenario or a verification entry, or to
+  rewrite intent or knowledge.
+GUIDE
+}
+
 FACET_INDEX_BYTES=${FACET_INDEX_BYTES:-24576}
 
 facet_record_index() {
@@ -320,7 +352,7 @@ _facet_record_index_body() {
   [ -d "$_features" ] || return 0
   _rel=${_records#"$_root"/}
 
-  _files=$(find "$_features" -name '*.yaml' 2>/dev/null | sort)
+  _files=$(find "$_features" -name '*.yaml' ! -name '*.*.yaml' 2>/dev/null | sort)
   [ -n "$_files" ] || return 0
   _count=$(printf '%s\n' "$_files" | wc -l | tr -d ' ')
 

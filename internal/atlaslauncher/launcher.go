@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -59,13 +60,14 @@ Launcher flags (place them before any Atlas flags):
   --yes              Download without asking
   --atlas-version    Print embedded, active and cached available versions
   --update           Install and activate the latest compatible signed release
-  --no-update-check  Skip the background release check and notice
+  --no-update-check  Skip automatic Core and Atlas release checks and notices
   --remove           Remove the pinned version from the cache
   -h, --help         Show this help
 
 The remaining arguments go to Atlas. Launcher flags after '--' are passed
 through. Set FACET_ATLAS_UPDATES=off to disable background checks.
 Use 'facet ui --no-open' to start the reader without opening a browser.
+Use 'facet ui --global' to start Atlas independently of the current repository.
 `
 
 // Launcher installs and starts the embedded Atlas release or a signed update.
@@ -150,6 +152,7 @@ type options struct {
 	yes, help, version, remove, update, noUpdateCheck bool
 	atlasArgs                                         []string
 	projectArgs                                       []string
+	global                                            bool
 }
 
 type usageError string
@@ -190,8 +193,17 @@ func (o *options) scanAtlasArgs() error {
 		if arg == "--" {
 			break
 		}
-		flag, _, hasValue := strings.Cut(arg, "=")
+		flag, value, hasValue := strings.Cut(arg, "=")
 		switch flag {
+		case "--global":
+			o.global = true
+			if hasValue {
+				parsed, err := strconv.ParseBool(value)
+				if err != nil {
+					return usageError("invalid --global value: " + value)
+				}
+				o.global = parsed
+			}
 		case "--yes", "--atlas-version", "--remove", "--update", "--no-update-check":
 			rest := append(append([]string{}, args[:i]...), args[i+1:]...)
 			return usageError(fmt.Sprintf("launcher flag %s must come before Atlas flags: facet ui %s %s", flag, arg, strings.Join(rest, " ")))
@@ -214,10 +226,13 @@ func (l Launcher) WithProjectPin(pin *facet.CorePin) Launcher {
 	return l
 }
 
-// StartSelection validates flag order and returns the project flags for preflight.
-func StartSelection(args []string) (selection []string, start bool, err error) {
+// StartSelection validates flag order and returns the project flags for
+// preflight. Only a reader launch with checks enabled may check for Core updates.
+func StartSelection(args []string) (selection []string, preflight, checkUpdates bool, err error) {
 	opts, err := parseOptions(args)
-	return opts.projectArgs, !opts.help && !opts.remove, err
+	preflight = !opts.help && !opts.remove && !opts.global
+	checkUpdates = preflight && !opts.version && !opts.update && !opts.noUpdateCheck
+	return opts.projectArgs, preflight, checkUpdates, err
 }
 
 // @facet: delivery/distribution/atlas-updates

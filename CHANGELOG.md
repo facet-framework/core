@@ -5,6 +5,228 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/). Release candidates may still
 change any public API, flag or schema.
 
+## 0.1.0-rc.7
+
+### Added
+- `facet lint` warns, under the new check `schema-copies`, about each schema
+  file in a registry's schema directory that facet also ships and whose content
+  differs, naming the file and this facet's version. The copies `facet init`
+  installs stay at the version that wrote them across a Core upgrade, and `facet
+  lint` validates against them. Formatting differences, files facet does not
+  ship, missing copies, a missing schema directory and a repository that keeps
+  its schemas at the root are not reported; the severity follows `lint.rules`
+  like any check.
+- `facet init --schemas` refreshes only those copies: it replaces each differing
+  schema file in the schema directory of every registry, prints the files it
+  changed and leaves the specification, lint suite, workflow and configuration
+  alone. `-n` previews it; combining it with `--force` is refused. After
+  upgrading, run it before using rule options, since `.facetrc.yaml` is checked
+  against the project's copy.
+- `lint.rules` entries take ESLint's list form beside the bare severity:
+  `sizing: [warning, {max_scenarios: 30}]` keeps the severity and a check's
+  options in one entry. `sizing` is the first check with an option:
+  `max_scenarios` (default `12`) sets how many contract scenarios an active
+  record may declare before the check warns. An entry of neither shape, an
+  option the check does not accept or a value it cannot take is a `config`
+  error, and the entry is ignored as a whole. A second list item for a check
+  that takes no options, even `{}`, is a `config` error too. The over-ceiling
+  warning names the ceiling and points to the option.
+- `lint.rules.glossary-near-miss` takes the options `builtin_inflections`
+  (default `true`, switches the built-in inflection rule off) and
+  `inflections`, a list of `{term, word}` pairs by which a project declares the
+  endings of its language: `{term: "", word: x}` for French `bateau`/`bateaux`,
+  `{term: io, word: i}` for Italian `scenario`/`scenari`.
+- `lineage.owner.team` accepts `null` for an owner no evidence names; the
+  `owner` and `team` keys stay required. `facet lint` reports it as the warning
+  `owner-unknown` (configurable under `lint.rules`), and the authoring skill,
+  the record-writer agent, the guide and the specification (Lineage) say to
+  write `team: null` rather than invent a team. `schema_version` stays `"0.1"`.
+- `facet drift` against a chosen baseline prints an entry whose record file
+  also changed in that window as `followed`, counts open and followed entries
+  apart (`recordChanged` in JSON) and ends in `Clean: no drift is open` when
+  none is open. The before-pr skill names that done state.
+- `scripts/build-dev.sh` builds a development binary stamped with its own
+  checkout's commit.
+- Record extensions: a record can be split into its main record `<id>.yaml`
+  and extension files `<id>.<suffix>.yaml` next to it. The new `extensions`
+  section of `.facetrc.yaml` (also per registry, replacing the project's)
+  maps each suffix to the fields it holds: a top-level record property or
+  `contract.scenarios.<property>`. Required fields always stay in the main
+  record, and a field lives in exactly one place. Without the section nothing
+  changes. FACET spec §5.4.10 describes the format.
+- Tooling works on the full record (main record merged with its
+  extensions); `facet lint` reports a configured field in the main record,
+  a field its extension is not assigned, an undeclared suffix, an extension
+  without a record, a wrong `extends`, an unknown scenario id and an invalid
+  configuration (check `record-extensions`).
+- `facet extensions apply` moves every field to its configured file and
+  back when a field leaves the configuration, keeping comments; a second run
+  changes nothing. A record it cannot rearrange safely is skipped: every other
+  record and registry is migrated and listed, and the command then
+  exits 1 naming the skipped records.
+- The MCP tools `feature_get`, `read_facet`, `feature_find` and `rag_query`
+  return main records only and take `include` (a list of suffixes, no
+  wildcard) to add extensions; the compact view of `feature_get` lists a
+  record's extensions with their sizes. The corpus carries extension files
+  in `recordExtensions`, keyed by record path and suffix.
+- `facet init` writes a `.facetrc.yaml` with the default extensions
+  (`media`, `knowledge`, `provenance`, `defects`) and never replaces an
+  existing one, also not with `--force`.
+- The MCP tools `scenario_upsert` and `verification_add` adjust an existing
+  feature record: the first adds or replaces one contract scenario, the second
+  records a test and the scenarios it proves, after checking that the test
+  file and the scenarios exist. Both validate the changed record before
+  writing, refuse an edit that adds an error, rewrite only the changed lines
+  and return a unified diff. Leaving `examples` out keeps an outline's table;
+  `examples: []` removes it. Edits are serialised and refused when the file
+  changed after it was read, ids are confined to the features directory, and
+  CRLF line endings are kept. The Codex plugin runs them without asking.
+- Session start and compaction carry a short guide for adjusting an existing
+  record: the scenario shape, when a new record is needed, how to record a
+  test, and that the authoring skill, `docs/AUTHORING.md` and the schema are
+  not needed to add or change a scenario or a test reference. They are the
+  path for a new record or record type, lifecycle changes, removing a
+  scenario or a verification entry, and edits to intent or knowledge. The
+  authoring and record-writer skills cover new records, record types,
+  lifecycle changes and edits to intent or knowledge; adding or changing a
+  scenario or a test reference uses the MCP tools.
+- `facet lint --changed` reports the errors and warnings of what changed since
+  HEAD, staged, unstaged or untracked: changed records, changed files, and
+  records an anchor in a changed file names before or after the change.
+  Findings about records the change did not touch are left out. It cannot be
+  combined with `--staged`.
+- Contract scenarios may declare `source`: `code-review` when the statement
+  was read from the code alone, `owner` when the feature's owner stated or
+  confirmed it. A passing test on a `code-review` scenario shows only that the
+  code does what the code does. `owner` names nobody; the review of the change
+  that writes it is its only attribution. `facet sources [<feature>...]`
+  lists every scenario by source, optionally limited to features or id
+  prefixes, with the tests that name it, and `--source code-review` gives the
+  scenarios an owner has yet to confirm. Nothing fails a run.
+- `anchors.required` and `anchors.exempt` in `.facetrc.yaml` declare which
+  files must carry an `@facet:` anchor. The check `missing-anchors` warns for
+  each required file without one and for a required pattern that matches no
+  scanned file. `facet lint` prints how many required files are anchored and
+  `--json` reports it under `checked.anchor_coverage`. A declaration replaces
+  `unanchored-hotspots` and `undocumented-directories`.
+- `facet update` checks GitHub for a newer Core release, with a matching
+  skill for Claude Code and Codex. Opt in to periodic Core checks for
+  interactive commands such as `facet ui` through `updates` in `.facetrc.yaml`.
+  `facet ui --update` updates Atlas. `facet ui --no-update-check`
+  skips both automatic checks.
+- FACET's registry MCP server offers a Codex CLI status line provider with
+  feature counts. Use `facet setup status --host codex` for Codex setup checks.
+- The check `surface-refs-tested` holds the `surface-refs` findings about
+  scenarios no test claims through `proves`, so it can be configured apart
+  from the grammar and existence findings. It is an error by default.
+  `--skip surface-refs` does not skip it.
+- A static `data-facet-ref` attribute attaches a feature and its scenarios to
+  a UI element. For public source with private product metadata, use a random
+  `fref_` token and keep its target in the private registry's
+  `surface-refs.json`. Readable references work when source and target share
+  the same visibility. Markup and script scans classify these as surfaces,
+  separate from implementation anchors. The scanner recognizes static
+  references split across lines in markup and skips attribute-like text
+  outside opening tags.
+- `facet surface-ref new <[registry:]feature-id#scenario-id,…>` checks that
+  the target's feature and scenarios exist, draws a random 128-bit `fref_`
+  token, adds it to the registry's `surface-refs.json` (creating the file if
+  absent, keeping existing entries and the file mode) and prints it;
+  `--json` and `--registry` are supported. Concurrent runs of the same user
+  on the same machine wait for each other through a lock in a directory only
+  that user can write (on Unix, checked and restricted to `0700`); runs
+  across users, containers or hosts are not serialized, and one of them can
+  drop the other's entry.
+- With the private mapping, an opaque token is checked like a readable
+  reference: `surface-refs` for its feature and scenarios, `surface-refs-tested`
+  for test claims through `proves`. Without the mapping, the new check
+  `surface-refs-mapping` reports, as info, that only the token format was
+  checked; `lint.rules` can raise it to `error` or turn it `off`.
+- The `surface-refs` lint check reports a reference that names an unknown
+  registry, feature or scenario, or breaks the grammar in a markup file, as an
+  error with file and line. A malformed value in a script file, a reference
+  without a scenario to an active record, a repeated scenario and a target
+  that is neither active nor planned are warnings.
+  Lint findings carry an optional `line`, and the text output prints
+  `path:line`.
+- The corpus and `facet snapshot` list surfaces under `scan.surfaces` with
+  path, line, excerpt and either the readable target or the opaque token.
+  The MCP tool `anchor_list` and editor navigation resolve opaque refs when
+  the private mapping is available. The snapshot leaves the mapping out.
+  `docs/ANCHOR-GUIDE.md` describes the attribute.
+- Feature records and contract scenarios may list `media`: images and
+  videos referenced by paths relative to the project-wide
+  `record_media.directory` in `.facetrc.yaml`.
+- The SessionStart hook supplies the most frequent project glossary terms
+  with their definitions. `hooks.session_glossary_limit` sets the cap per
+  registry (default 100, `0` disables it).
+- `facet lint` checks that dependency, policy and assumption targets name
+  existing records across the project's registries. The specification names
+  one field to author per relationship; existing declarations stay valid.
+- `facet ui --global` starts Atlas without reading the working directory's
+  FACET configuration or applying its Core pin.
+
+### Changed
+- The authoring and knowledge skills, the record-writer agent and the session
+  guide tell an agent to correct, in the same change, a Knowledge fact that a
+  behaviour change made wrong. Only an answer the code cannot settle is left for
+  the owner.
+- `facet ui` installs FACET Atlas 0.1.0-rc.6 by default.
+- `facet-init`, the plugin's script, runs `facet init` of the plugin's pinned
+  Core version, so both write the same tree, `.facetrc.yaml` included. It needs
+  network access once when no binary of that version is installed yet.
+- `facet defects backfill` writes the `defects` block to the file the
+  `extensions` configuration names, such as `<id>.defects.yaml`. The
+  `scenario_upsert` and `verification_add` tools refuse to write a field the
+  configuration places in an extension and name that file.
+- The MCP tool `feature_find` matches each word of the query on its own, in
+  ids, intent, scenario ids and statements, example cells, knowledge answers,
+  test ids and anchor paths. Records matching every word rank first, then by
+  where the words matched. Each result names up to three places that matched,
+  with a short snippet. A word search returns 10 results by default.
+- The MCP tool `feature_get` returns a compact view by default: intent
+  summary, each scenario with the first line of its statement, the tests with
+  the scenarios they prove, decision records and the size of each section.
+  `full: true` returns the whole parsed record; `facets` returns the named
+  parts of it.
+- The plugin's session rules ask for one `facet lint --changed` when the work
+  is done instead of a lint after each edit, for records to be read through
+  the MCP tools rather than with `cat` or `sed`, for a decision record only
+  when at least two real alternatives were weighed and the choice binds future
+  work, and for anchors only on code the change implements. The Stop hook's
+  review notice names `facet lint --changed` as the end-of-work check.
+- The record write hook reports only the hard errors of the saved record. The
+  sizing question comes from `facet lint --changed`.
+- Embedded Core reads of registries, corpus and search index can be bound
+  to a caller-approved directory, and index loading is bounded.
+- The Stop hook lists a checkout under the review locations only when the
+  current response carries a notice for it.
+- `NOTICE` states that the FACET name and logo are not licensed under
+  Apache-2.0; forks and derived works may not use the logo.
+- Updated Go module dependencies; `THIRD_PARTY.json` and
+  `THIRD_PARTY_LICENSES/` list the compiled versions.
+
+### Fixed
+- `glossary-near-miss` does not report an inflected form of a defined term, such
+  as `Records` for `Record`, as a misspelling of it. A rule that knows no
+  language reads a word as the term when it is the term plus one to three
+  letters that do not repeat the term's last letter, or when it replaces the
+  last one or two letters of the term, on a stem of at least four letters, by
+  one to three others (`Criterion` to `Criteria`, `Phenomenon` to `Phenomena`,
+  `bateau` to `bateaux`). `Classs`, `Recordd` and a term cut short are reported,
+  and so is a word whose extra letters include a digit (`Record2`). A lower-case
+  inflected form is not judged, so derived words in lower-case prose
+  (`recorded`, `ordering`) stay unreported; only the plain lower-case term is a
+  case variant. The rule hides some typos at the end of a word, such as `Recorx`
+  for `Record`; that is the price of having no language in it.
+- `bin/facet-statusline` counts an `<id>.<suffix>.yaml` extension file as part
+  of its record, not as a record, matching the Codex status line.
+- The scaffolded lint suite prints no ajv strict-mode notes per record, and its
+  anchor checks, and the schema check of a project that declares registries,
+  fail when `awk` is missing.
+- The commit gate's escape-hatch text names both agent hosts, Claude Code and
+  Codex.
+
 ## 0.1.0-rc.6
 
 ### Added

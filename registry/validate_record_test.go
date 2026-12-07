@@ -202,3 +202,87 @@ func writeFileForBenchmark(b *testing.B, path, body string) {
 		b.Fatal(err)
 	}
 }
+
+// ValidateRecordContent must judge the content it is given, not the file on
+// disk: the edit tools call it before the write, while the old file is still
+// in place.
+func TestValidateRecordContentValidatesGivenDataForRegistryDocuments(t *testing.T) {
+	root := project(t, "")
+	reg := Open(root)
+	registerExampleProductDocument()
+	for _, name := range []string{"generation-manifest.schema.json", "taxonomy.schema.json", "glossary.schema.json", "variants.schema.json", exampleProductSchema} {
+		writeFile(t, filepath.Join(reg.SchemaDir, name), `{"type":"object","required":["valid"]}`)
+	}
+	documents := []struct {
+		name, path string
+	}{
+		{"manifest", reg.ManifestPath()},
+		{"taxonomy", reg.TaxonomyPath()},
+		{"glossary", reg.GlossaryPath()},
+		{"variants", reg.VariantMapPath()},
+		{"product document", exampleProductPath(reg)},
+	}
+	errorsOf := func(rep Report) []Finding {
+		var out []Finding
+		for _, f := range rep.Findings {
+			if f.Severity == SeverityError {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	for _, document := range documents {
+		t.Run(document.name+" valid on disk, invalid data", func(t *testing.T) {
+			writeFile(t, document.path, "valid: true\n")
+			rep, err := ValidateRecordContent(reg, document.path, []byte("invalid: true\n"))
+			if err != nil || !hasFinding(rep, "schema", "valid") {
+				t.Fatalf("invalid content passed because the file on disk is valid: %+v, %v", rep.Findings, err)
+			}
+		})
+		t.Run(document.name+" invalid on disk, valid data", func(t *testing.T) {
+			writeFile(t, document.path, "invalid: true\n")
+			rep, err := ValidateRecordContent(reg, document.path, []byte("valid: true\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if errs := errorsOf(rep); len(errs) > 0 {
+				t.Fatalf("valid content was judged by the invalid file on disk: %+v", errs)
+			}
+		})
+	}
+	for _, declaration := range []struct {
+		name, path, check string
+	}{
+		{"taxonomy", reg.TaxonomyPath(), "taxonomy"},
+		{"glossary", reg.GlossaryPath(), "glossary"},
+		{"variants", reg.VariantMapPath(), "variants"},
+	} {
+		t.Run(declaration.name+" parses given data", func(t *testing.T) {
+			writeFile(t, declaration.path, "valid: true\n")
+			rep, err := ValidateRecordContent(reg, declaration.path, []byte("broken: [yaml\n"))
+			if err != nil || !hasFinding(rep, declaration.check, "could not be read") {
+				t.Fatalf("malformed content passed because the file on disk parses: %+v, %v", rep.Findings, err)
+			}
+			writeFile(t, declaration.path, "broken: [yaml\n")
+			rep, err = ValidateRecordContent(reg, declaration.path, []byte("valid: true\n"))
+			if err != nil || hasFinding(rep, declaration.check, "could not be read") {
+				t.Fatalf("well-formed content was judged by the malformed file on disk: %+v, %v", rep.Findings, err)
+			}
+		})
+	}
+}
+
+func TestValidateRecordContentRunsGlossaryAndVariantChecksOnGivenData(t *testing.T) {
+	root := project(t, "")
+	reg := Open(root)
+	writeFile(t, reg.GlossaryPath(), "schema_version: \"0.1\"\nterms:\n  - term: Consignee\n    definition: The party receiving goods.\n")
+	rep, err := ValidateRecordContent(reg, reg.GlossaryPath(), []byte("schema_version: \"0.1\"\nterms:\n  - term: Consignee\n    definition: One.\n  - term: Consignee\n    definition: Two.\n"))
+	if err != nil || !hasFinding(rep, "duplicate-glossary-term", "") {
+		t.Fatalf("glossary checks ignored the given content: %+v, %v", rep.Findings, err)
+	}
+	writeFile(t, reg.VariantMapPath(), "schema_version: \"0.1\"\nvariants:\n  web:\n    paths: [\"web/**\"]\n")
+	rep, err = ValidateRecordContent(reg, reg.VariantMapPath(), []byte("schema_version: \"0.1\"\nvariants:\n  v2-api:\n    paths: [\"v2/api/**\"]\n    replaces: legacy-api\n"))
+	if err != nil || !hasFinding(rep, "variants", "replaces") {
+		t.Fatalf("variant checks ignored the given content: %+v, %v", rep.Findings, err)
+	}
+}

@@ -1,0 +1,47 @@
+schema_version: "0.1"
+extends: registry/integrity/error-code-register
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+  not_for:
+    question: "When is this the wrong tool for the job?"
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Expecting another tool's register to agree with this one. A tool that
+      computes its own register from the same corpus can label bands, count
+      collisions and pick the next free code differently. This one prints a
+      band as 'E2', warns about a shared code only across domains, and
+      reports the next free code as one past the highest assigned in the band
+      (E1011 for a band holding E1010 alone), never the lowest unused, because
+      that is how a banded range is actually handed out.
+
+      Treating 'next free' as an answer. It is computed from the three
+      scanned fields alone, so it is a claim about those fields and never
+      about the project: read it as "nothing in intent.summary, a scenario
+      statement, or common_pitfalls claims this yet", then grep before
+      committing to it.
+
+      The sharp edge is deviation.reason. A deviation says a scenario
+      describes behaviour believed to be unintended, and its reason is where
+      an author writes which code the defect actually surfaces — an assigned
+      code, present in the source, in a field this extractor does not read.
+      A record whose scanned fields run E1001 to E1004 and whose
+      deviation.reason names E1005 gets 'next free: E1005': a recommendation
+      to assign a code that is already taken, delivered with the authority
+      of a tool. That is the exact mistake the register exists to prevent,
+      committed by the register. It is pinned by a test rather than left to
+      be rediscovered, and widening the scan is not obviously the fix —
+      prose that discusses a code is not prose that assigns one — but the
+      number must not be read as more than it measures until one or the
+      other changes.
+
+      Markdown is the harmless half of the same rule: `E1001` and E1001 are
+      one code, because the backticks are display and the extractor never
+      parses Markdown.
+  success_signal:
+    question: "How does the user know it worked?"

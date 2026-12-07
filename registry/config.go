@@ -36,6 +36,9 @@ type registryEntry struct {
 	// Conventions overrides the project's conventions document for this
 	// registry alone. It replaces the shared one; the two are never merged.
 	Conventions string `yaml:"conventions"`
+	// Extensions overrides the project's record extensions for this registry
+	// alone. It replaces the shared configuration; the two are never merged.
+	Extensions ExtensionConfig `yaml:"extensions"`
 }
 
 // Config is the parsed .facetrc.yaml.
@@ -50,6 +53,9 @@ type Config struct {
 
 	// ADR configures the project-wide directory read by the ADR plugin.
 	ADR ADRConfig `yaml:"adr"`
+
+	// RecordMedia declares the base directory for feature and scenario images and videos.
+	RecordMedia *RecordMediaConfig `yaml:"record_media"`
 
 	// A nil model section means the project has not declared ownership.
 	DMN  *ModelConfig `yaml:"dmn"`
@@ -75,6 +81,11 @@ type Config struct {
 	// See conventions.go for what the document is, and what it cannot do.
 	Conventions string `yaml:"conventions"`
 
+	// Extensions splits records into a main record and extension files:
+	// for each suffix, the fields that live in <stem>.<suffix>.yaml. Absent
+	// means every field stays in the main record. See record_extensions.go.
+	Extensions ExtensionConfig `yaml:"extensions"`
+
 	// Embedding configures one retrieval index shared by all project registries.
 	// Each indexed chunk retains its originating registry.
 	Embedding EmbeddingConfig `yaml:"embedding"`
@@ -89,6 +100,10 @@ type Config struct {
 	// every registry, as with error_codes.
 	Lint lintEntry `yaml:"lint"`
 
+	// Anchors declares where anchors belong, project-wide: required file
+	// patterns and the exemptions from them. Read through AnchorPolicy().
+	Anchors anchorsEntry `yaml:"anchors"`
+
 	// Forges names the forge behind a git host this tooling cannot recognise.
 	ForgeHosts map[string]string `yaml:"forges"`
 
@@ -97,15 +112,23 @@ type Config struct {
 	// commitGateOffAt implements the binary check in the CLI package.
 	Hooks HooksConfig `yaml:"hooks"`
 
+	Updates UpdatesConfig `yaml:"updates"`
+
 	// TrackerList is the 'trackers:' section: where the project keeps its
 	// issues and how a ticket key maps to one of them. Read through Trackers().
 	TrackerList []Tracker `yaml:"trackers"`
 
 	// Path is where the config was read from, empty when none exists.
-	Path string `yaml:"-"`
-	root string
+	Path     string `yaml:"-"`
+	root     string
+	readRoot *os.Root
 	// data is the file as read, kept for the product sections (product_sections.go).
 	data []byte
+}
+
+// RecordMediaConfig locates record media relative to the repository root.
+type RecordMediaConfig struct {
+	Directory string `yaml:"directory"`
 }
 
 // ADRConfig is the optional ADR reader configuration in .facetrc.yaml.
@@ -190,6 +213,8 @@ func (m *ModelConfig) applyDefaults(section, directory string) error {
 // @facet: authoring/guardrails/drift-notice
 // @facet-role: config
 type HooksConfig struct {
+	SessionGlossaryLimit *sessionGlossaryLimit `yaml:"session_glossary_limit"`
+
 	// CommitGate is "on" (the default when empty) or "off". Off stops the
 	// plugin's commit gate from judging this project's commits. The environment
 	// variable FACET_SKIP_COMMIT_GATE=1 remains the per-session escape hatch and
@@ -202,6 +227,40 @@ type HooksConfig struct {
 	// variable FACET_SKIP_DRIFT_NOTICE=1 is the per-session switch and wins over
 	// this. Only "on" and "off" are accepted, for the same reason as above.
 	DriftNotice string `yaml:"drift_notice"`
+}
+
+type sessionGlossaryLimit int
+
+func (limit *sessionGlossaryLimit) UnmarshalYAML(unmarshal func(any) error) error {
+	var value any
+	if err := unmarshal(&value); err != nil {
+		return err
+	}
+	var number uint64
+	switch v := value.(type) {
+	case uint64:
+		number = v
+	case int64:
+		if v < 0 {
+			return fmt.Errorf("hooks.session_glossary_limit must be a non-negative integer")
+		}
+		number = uint64(v)
+	default:
+		return fmt.Errorf("hooks.session_glossary_limit must be a non-negative integer")
+	}
+	if number > uint64(^uint(0)>>1) {
+		return fmt.Errorf("hooks.session_glossary_limit exceeds the supported integer range")
+	}
+	*limit = sessionGlossaryLimit(number)
+	return nil
+}
+
+// SessionGlossaryLimit returns the number of terms to include per registry.
+func (c *Config) SessionGlossaryLimit() int {
+	if c != nil && c.Hooks.SessionGlossaryLimit != nil {
+		return int(*c.Hooks.SessionGlossaryLimit)
+	}
+	return 100
 }
 
 // DriftNoticeOff reports whether the configuration switches the Stop hook's
@@ -341,7 +400,15 @@ func loadConfig(root, selected string, frozen *sourceview.ResolvedView, unresolv
 	case err != nil:
 		return nil, err
 	}
+	return decodeConfig(cfg, path, data, selected, frozen, unresolved)
+}
+
+func decodeConfig(cfg *Config, path string, data []byte, selected string, frozen *sourceview.ResolvedView, unresolved bool) (*Config, error) {
+	root := cfg.root
 	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("%s: %w", ConfigName, err)
+	}
+	if err := cfg.Updates.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigName, err)
 	}
 	if err := spec.ConfigureSources(cfg.SpecSources); err != nil {
@@ -349,6 +416,9 @@ func loadConfig(root, selected string, frozen *sourceview.ResolvedView, unresolv
 	}
 	if err := validateRunnerFields(data); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigName, err)
+	}
+	if cfg.RecordMedia != nil && !ValidReadDir(cfg.RecordMedia.Directory) {
+		return nil, fmt.Errorf("%s: record_media.directory must be relative to the repository root", ConfigName)
 	}
 	if cfg.ADR.Directory != "" && !ValidReadDir(cfg.ADR.Directory) {
 		return nil, fmt.Errorf("%s: adr.directory %q must be a directory inside the repository, relative to its root", ConfigName, cfg.ADR.Directory)
@@ -612,7 +682,12 @@ func (c *Config) All() []Registry {
 			records = DefaultRecordsDir
 		}
 		reg := c.build(name, records, entry.Schema, entry.Sources)
-		reg.ConventionsPath, reg.ConventionsSource = resolveConventions(reg.Root, entry.Conventions, c.Conventions)
+		if entry.Extensions != nil {
+			reg.Extensions = entry.Extensions
+		}
+		if c.readRoot == nil {
+			reg.ConventionsPath, reg.ConventionsSource = resolveConventions(reg.Root, entry.Conventions, c.Conventions)
+		}
 		out = append(out, reg)
 	}
 	return out
@@ -641,22 +716,24 @@ func (c *Config) Select(name string) (Registry, error) {
 // point the linter at a scratch tree; a committed file cannot express that.
 func (c *Config) single() Registry {
 	records := c.Records
-	if v := os.Getenv("FACET_RECORDS_DIR"); v != "" {
+	if v := os.Getenv("FACET_RECORDS_DIR"); v != "" && c.readRoot == nil {
 		records = v
 	}
 	if records == "" {
 		records = DefaultRecordsDir
 	}
 	schema := c.Schema
-	if v := os.Getenv("FACET_SCHEMA_DIR"); v != "" {
+	if v := os.Getenv("FACET_SCHEMA_DIR"); v != "" && c.readRoot == nil {
 		schema = v
 	}
 	sources := c.Sources
-	if v := strings.Fields(os.Getenv("FACET_SOURCE_DIRS")); len(v) > 0 {
+	if v := strings.Fields(os.Getenv("FACET_SOURCE_DIRS")); len(v) > 0 && c.readRoot == nil {
 		sources = v
 	}
 	reg := c.build("", records, schema, sources)
-	reg.ConventionsPath, reg.ConventionsSource = resolveConventions(reg.Root, "", c.Conventions)
+	if c.readRoot == nil {
+		reg.ConventionsPath, reg.ConventionsSource = resolveConventions(reg.Root, "", c.Conventions)
+	}
 	return reg
 }
 
@@ -666,31 +743,46 @@ func (c *Config) build(name, records, schema string, sources []string) Registry 
 		root = "."
 	}
 	recordsAbs := absUnder(root, records)
+	var schemaDir string
+	canonical := false
+	if c.readRoot == nil {
+		schemaDir, canonical = resolveSchemaDir(root, recordsAbs, schema)
+	} else if schema != "" {
+		schemaDir = absUnder(root, schema)
+	} else {
+		schemaDir = filepath.Join(recordsAbs, "schema")
+	}
 	return Registry{
-		Name:        name,
-		Root:        root,
-		RecordsDir:  recordsAbs,
-		SchemaDir:   resolveSchemaDir(root, recordsAbs, schema),
-		Sources:     append([]string(nil), sources...),
-		SourceView:  c.sourceView,
-		specSources: c.SpecSources,
+		readRoot:         c.readRoot,
+		config:           c,
+		Name:             name,
+		Root:             root,
+		RecordsDir:       recordsAbs,
+		SchemaDir:        schemaDir,
+		CanonicalSchemas: canonical,
+		Sources:          append([]string(nil), sources...),
+		SourceView:       c.sourceView,
+		specSources:      c.SpecSources,
+		Extensions:       c.Extensions,
 	}
 }
 
 // resolveSchemaDir picks where the JSON schemas live, preferring a copy the
 // project vendored itself so local schema edits win over the bundled ones.
-func resolveSchemaDir(root, records, declared string) string {
+// The second result is true when the directory is the canonical schema source
+// at the root, which is not a vendored copy of anything.
+func resolveSchemaDir(root, records, declared string) (string, bool) {
 	switch {
 	case declared != "":
-		return absUnder(root, declared)
+		return absUnder(root, declared), false
 	case isDir(filepath.Join(records, "schema")):
-		return filepath.Join(records, "schema")
+		return filepath.Join(records, "schema"), false
 	case isFile(filepath.Join(root, "schema", "facet.schema.json")):
 		// The framework repository keeps canonical schemas at the root rather
 		// than a vendored copy under the records directory.
-		return filepath.Join(root, "schema")
+		return filepath.Join(root, "schema"), true
 	default:
-		return filepath.Join(records, "schema")
+		return filepath.Join(records, "schema"), false
 	}
 }
 

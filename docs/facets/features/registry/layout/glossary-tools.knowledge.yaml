@@ -1,0 +1,56 @@
+schema_version: "0.1"
+extends: registry/layout/glossary-tools
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      That a term is not a record. A definition says what a word means; a
+      record says what the product does. An agent asked to "document this" that
+      reaches for the glossary is filing a claim about behaviour in a place
+      where nothing checks it.
+
+      That the glossary is joined to the prose by content. Nothing references a
+      term — not a record and not any other page — so nothing has to be updated
+      when the glossary grows, and nothing can be updated when a term is
+      renamed.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not for writing records. Agent write tools refuse .yaml for the reason
+      this surface exists as its own door rather than as an exception.
+
+      Not for a word that is an ordinary word. Every occurrence of a defined
+      term is decorated wherever prose is rendered, so defining a common word
+      makes the decoration meaningless. The remedy is to leave it undefined.
+
+      Not for recording where a term is used. That question is answered by
+      reading the prose, and this surface deliberately has no field for the
+      answer.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Reusing one branch across registries or separately started MCP servers.
+      A worktree already in use is refused; choose a separate branch. Identical
+      branch names in different repositories remain independent.
+
+      Renaming a term and expecting the prose to follow. Nothing follows: the
+      old spelling simply stops being a term wherever it stands. The rename
+      says which records and which other pages those are, and correcting them is
+      separate work.
+
+      Setting a category that has not been declared, and reading the refusal as
+      a missing feature. Declaring the category is the next step, and it is a
+      person's edit for the same reason the category list exists at all.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      'facet mcp', where the glossary tools sit beside the registry tools. An agent
+      discovers them by listing tools; each names in its description what it
+      refuses.
+    derive_from:
+      - anchors
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      A pull request whose diff is one changed entry in glossary.yaml, and a
+      working tree exactly as it was left.

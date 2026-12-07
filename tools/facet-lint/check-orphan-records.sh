@@ -8,6 +8,8 @@ RECORDS_DIRS=$(facet_records_dirs "$REPO_ROOT")
 
 echo "=== Check orphan active FACET records (no source anchor) ==="
 
+facet_require_anchor_tools || exit 1
+
 # Collect all @facet: IDs from source in one pass. Scan scope comes from lib.sh.
 sourced_ids=$(facet_source_files "$REPO_ROOT" |
   while IFS= read -r f; do grep -h '@facet:' "$f" 2>/dev/null; done |

@@ -1,0 +1,27 @@
+schema_version: "0.1"
+extends: registry/integrity/lint-rule-severity
+knowledge:
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a per-registry or per-path switch. The map is project-wide; a check
+      that must stay quiet in one place is switched off for the whole project
+      or fixed there.
+
+      Not a replacement for --skip, which stays for a single run and wins over
+      the rule.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Setting a check to warning to get a green build and never coming back.
+      A warning never fails a run, so nothing reminds anybody.
+
+      Expecting a rule to rename or merge checks. surface-refs and
+      surface-refs-tested are two names; setting one leaves the other as it is.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      The lint.rules key of .facetrc.yaml; 'facet lint --help' lists the
+      check names and docs/REGISTRIES-GUIDE.md describes the key.
+    derive_from:
+      - anchors

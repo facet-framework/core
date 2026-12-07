@@ -1,9 +1,9 @@
 # FACET in Codex
 
 FACET ships one plugin for two agent hosts, Codex and Claude Code. Both hosts
-load the same skills, guides, schemas, role profiles, hooks and registry
-implementation, and records have the same format and verification rules on
-either host. This page covers installation and use in Codex. The
+share the skills, guides, schemas, hook configuration and registry
+implementation. Records use the same format and verification rules on either
+host. This page covers installation and use in Codex. The
 [README](../README.md#claude-code-and-codex) covers Claude Code.
 
 The plugin shares the FACET release version, starting at 0.1.0-rc.2. Use a
@@ -80,6 +80,7 @@ for skill discovery and distribution.
 | Open Atlas | `$facet:ui` | `/facet:ui` |
 | Write a record from a change | `$facet:record-writer` | `/facet:record-writer` |
 | Audit drift | `$facet:drift-auditor` | `/facet:drift-auditor` |
+| Check for Core updates | `$facet:update` | `/facet:update` |
 
 `$facet:record-writer` and `$facet:drift-auditor` load the role profiles from
 `agents/`. Loading one gives the current agent the role's instructions. It
@@ -97,8 +98,9 @@ and MCP configuration.
 | SessionStart | Supplies registry context and working rules; restores context after compaction |
 | PostToolUse | Checks records and anchors changed through shell or patch tools |
 | PreToolUse | Supplies anchored source context before patches and runs lint before recognized Git commits |
-| PreCompact | Carries FACET working rules forward |
+| PreCompact | Runs the shared compaction handler. Codex restores working rules through `SessionStart(source=compact)`. |
 | Stop | Reports outstanding drift review |
+| SessionEnd | Dispatches the end event to an available native binary. Codex caps this hook at three seconds. |
 
 The hooks run the same scripts and binary on both hosts. Codex shell
 operations are normalized to Bash hook input, and `apply_patch` changes to
@@ -117,6 +119,20 @@ with `mcp --root .`, preserving the session working directory, including a
 Git worktree. Codex does not expand plugin-root macros in MCP commands, so
 its MCP server has its own configuration file. The registry server supports
 record lookup and validation.
+
+The configuration approves the read-only registry lookups (`feature_find`,
+`feature_get`, `read_facet`, `anchor_resolve`, `anchor_list`, `rag_query`,
+`source_view_get`, `glossary_get`, `glossary_list`) and the two record edits
+`scenario_upsert` and `verification_add`. Each of those changes one existing
+record file in the working tree, as a patch to it would, and only after the
+changed record passed validation; the change shows up in `git diff` and goes
+through review like any other.
+Under `approval_policy = "never"`, as in `codex exec`, Codex refuses every
+MCP call that needs approval, and an agent falls back to reading the record
+files through the shell. Tools that write the glossary still ask, and so does
+`registry_validate`: it lints the whole registry, and an agent checks its own
+work at the end with `facet lint --changed`, which reports only what the
+change touched.
 
 ## Binary and fallback setup
 
@@ -157,10 +173,24 @@ FACET's entries in `/hooks`, and invoke `$facet:lint` in the target project.
 A discovered skill or installed plugin alone does not establish that trusted
 hooks and registry MCP access are running in that project.
 
+## Setup checks and status line
+
+Run `facet setup status --host codex` for a Codex-specific report. The MCP row
+checks the Core server in-process. Verify the plugin connection and hook trust
+in the target session.
+
+The Codex CLI can display FACET feature totals, active features and records
+with unanswered Knowledge slots. Enable **Custom status line** in
+`/experimental`, restart Codex, then use `/statusline` and select the
+**FACET registry** provider. It is shipped through the existing registry MCP
+connection and reads the project served by that connection. Beyond 500
+feature records, or when the details cannot be read within the refresh budget,
+it displays the total only. The footer clears in a project
+with no feature records.
+
 ## Host differences
 
-Records, skills, hooks, role profiles and the registry MCP server behave the
-same on both hosts. These parts differ:
+Both hosts use the same registry and record rules.
 
 | | Codex | Claude Code |
 |-|-------|-------------|
@@ -170,7 +200,7 @@ same on both hosts. These parts differ:
 | MCP configuration | `.mcp-codex.json`, `facet` from `PATH` | `.mcp.json` through `scripts/mcp-launch.sh` and the `bin/facet` dispatcher, which can fetch the binary |
 | Role profiles | Loaded into the current agent as a skill | Registered as subagents |
 | Anchor language server | Not registered; use `$facet:lint`, the MCP tools or the CLI | `.lsp.json` |
-| Status line | Not available | `/facet:statusline` |
+| Status line | FACET registry MCP provider, selected in `/statusline` | `/facet:statusline` |
 
 ## Host acceptance
 

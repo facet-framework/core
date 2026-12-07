@@ -36,6 +36,15 @@ directories. Narrow it with `FACET_SOURCE_DIRS` (space-separated, relative to
 the repo root) if the scan is slow in a large monorepo, and set the same value
 in the CI workflow so both agree.
 
+## During agent work
+
+Do not lint after each edit. When the `facet` binary is available, run
+`facet lint --changed` once when the work is done, before handing it over or
+opening a pull request. It reports the errors and warnings of what changed
+since HEAD (staged, unstaged and untracked) and nothing about records the
+change did not touch. The whole-registry run above is for CI and for a
+deliberate audit.
+
 ## After fixing
 
 Re-run `facet-lint` and report the actual output. If a check skipped for

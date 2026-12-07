@@ -1,0 +1,30 @@
+schema_version: "0.1"
+extends: registry/layout/ticket-trackers
+knowledge:
+  prerequisite_knowledge:
+    question: "What must a user already know to use this?"
+    answer: |
+      The key format of each tracker the project uses, well enough to write a
+      regular expression for it (RE2 syntax), and the URL an issue opens at.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not for reading issues: nothing here fetches one, and the list holds no
+      credentials. An agent reaches a private tracker with its own access,
+      for example an MCP connector.
+  discoverability:
+    question: "Where does the user find this?"
+    answer: |
+      The 'trackers:' list in .facetrc.yaml (FACET §5.4.5). Its effect is
+      visible in the 'tickets' list that the MCP tool feature_get returns.
+  common_pitfalls:
+    question: "What do users commonly get wrong?"
+    answer: |
+      An unanchored pattern: '[A-Z]+-[0-9]+' without ^ and $ also matches
+      inside a longer string. And order: the first matching pattern wins, so
+      a broad pattern listed first captures keys meant for a later tracker.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      feature_get returns each ticket with a tracker and a link, and without
+      by_default set where a pattern was meant to match.

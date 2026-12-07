@@ -33,7 +33,7 @@ func TestALargeFileIsStreamedWithTheSameAnswers(t *testing.T) {
 		t.Fatalf("fixture of %d bytes does not exercise the large path", b.Len())
 	}
 
-	anchors, meta, err := scanFileWithLines(path)
+	anchors, meta, err := scanFileWithLines(path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestALargeFileCanStillOptOut(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "gen.ts")
 	writeFile(t, path, "// @facet-ignore-file\n// @facet: demo/thing/widget\n"+strings.Repeat("x = 1;\n", 1000))
-	anchors, meta, err := scanFileWithLines(path)
+	anchors, meta, err := scanFileWithLines(path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

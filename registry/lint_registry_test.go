@@ -648,3 +648,45 @@ func TestSelectingARegistryKeepsTheOtherRegistriesAsContext(t *testing.T) {
 		t.Errorf("an unknown registry must be refused by name, got %v", err)
 	}
 }
+
+func TestRelatedRecordsMustExistWithoutReciprocalReferences(t *testing.T) {
+	for _, tc := range []struct {
+		field, sourcePath, sourceID, fields, targetPath, targetID string
+	}{
+		{"lineage.related_assumptions", "features/ui/panel/data.yaml", "ui/panel/data",
+			"lineage:\n  related_assumptions: [assumption/ui/stable-data]\n",
+			"assumptions/ui/stable-data.yaml", "assumption/ui/stable-data"},
+		{"lineage.related_policies", "features/ui/panel/data.yaml", "ui/panel/data",
+			"lineage:\n  related_policies: [policy/ui/retention]\n",
+			"policies/ui/retention.yaml", "policy/ui/retention"},
+		{"referenced_by", "assumptions/ui/stable-data.yaml", "assumption/ui/stable-data",
+			"referenced_by: [policy/ui/retention]\n", "policies/ui/retention.yaml", "policy/ui/retention"},
+		{"scope.governs_features", "policies/ui/retention.yaml", "policy/ui/retention",
+			"scope:\n  governs_features: [ui/panel/data]\n", "features/ui/panel/data.yaml", "ui/panel/data"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			root := project(t, "")
+			records := filepath.Join(root, "docs", "facets")
+			writeFile(t, filepath.Join(records, tc.sourcePath), "id: "+tc.sourceID+"\n"+tc.fields)
+
+			got := findings(lintProject(t, root), "dependencies")
+			if len(got) != 1 || got[0].Severity != SeverityError ||
+				!strings.Contains(got[0].Message, tc.field) || !strings.Contains(got[0].Message, tc.targetID) {
+				t.Errorf("want one error naming %s and %s, got %+v", tc.field, tc.targetID, got)
+			}
+
+			writeFile(t, filepath.Join(records, tc.targetPath), "id: "+tc.targetID+"\n")
+			if got := findings(lintProject(t, root), "dependencies"); len(got) != 0 {
+				t.Errorf("a resolving reference without a reciprocal field was reported: %+v", got)
+			}
+
+			withEmptyID := strings.Replace(tc.fields, "]", ", '']", 1)
+			writeFile(t, filepath.Join(records, tc.sourcePath), "id: "+tc.sourceID+"\n"+withEmptyID)
+			got = findings(lintProject(t, root), "dependencies")
+			if len(got) != 1 || got[0].Severity != SeverityError ||
+				!strings.Contains(got[0].Message, tc.field+` names ""`) {
+				t.Errorf("want one error for the empty target ID in %s, got %+v", tc.field, got)
+			}
+		})
+	}
+}

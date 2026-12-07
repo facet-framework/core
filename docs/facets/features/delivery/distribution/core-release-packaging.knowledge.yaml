@@ -1,0 +1,35 @@
+schema_version: "0.1"
+extends: delivery/distribution/core-release-packaging
+knowledge:
+  prerequisite_knowledge:
+    question: "What must a maintainer know first?"
+    answer: |
+      Versions come from delivery/distribution/release-version-resolution.
+  not_for:
+    question: "What does this not do?"
+    answer: |
+      It does not publish to npm and does not sign anything; the stamps
+      describe a build, they are not signatures. Releasing from the public
+      Core repository is delivery/distribution/public-core-release, which
+      runs this packaging in the public layout.
+  discoverability:
+    question: "Where does a maintainer enter this?"
+    answer: |
+      FACET_RELEASE_REPO=<owner>/<repo> sh scripts/release-package-core.sh
+      <version> <empty out-dir> [<platform> ...], or the Release workflow: in
+      the development layout it takes the product to release (core), in the
+      public layout it releases Core only. A release tagged other than v<version>, such as a
+      development-layout tag internal/core/<version>, installs through
+      bin/facet with FACET_REPOS=<owner>/<repo>, FACET_VERSION=<version> and
+      FACET_RELEASE_TAG=<tag>.
+  common_pitfalls:
+    question: "What is easy to get wrong?"
+    answer: |
+      Packaging from a working tree with uncommitted or untracked files: it is
+      refused, never stamped dirty. Reusing a dist directory: it is refused.
+  success_signal:
+    question: "How is success recognized?"
+    answer: |
+      The dispatcher installs the archive under dist/core/github-<owner>-<repo>/,
+      and the installed binary's facet version --json reports the same
+      distribution, dirty false and install origin facet-cache.

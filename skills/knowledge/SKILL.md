@@ -17,8 +17,9 @@ article generated once and never revisited is a liability.
 
 ## Generating
 
-**1. Load.** Read the record. `facet feature_get`-style access is available via
-MCP, or read the YAML directly.
+**1. Load.** Read the record. Through MCP, `feature_get` gives a compact view
+with the size of each section; `read_facet` returns the sections you need, and
+`feature_get` with `full: true` the whole record. Or read the YAML directly.
 
 **2. Resolve `derive_from`.** Each Knowledge slot declares which sources feed
 it. Load exactly those. `derive_from: [anchors]` means read the anchored source
@@ -88,8 +89,10 @@ stale — which is the whole failure this exists to prevent.
    the article is still correct. Re-record to acknowledge the new input state,
    and say in your summary that you re-recorded without rewriting, so nobody
    later mistakes it for a regeneration.
-4. **If a populated Knowledge answer is now wrong** — stop. That answer belongs
-   to the owner. Flag it; do not rewrite it.
+4. **If a populated Knowledge answer is wrong because of the change** — correct the fact the
+   change made wrong (a limit, a name, a step) from the code, in the file that
+   holds the answer, and say so in your summary. Only when the code cannot tell
+   you the right answer, leave it and name it as missing owner input.
 
 `orphaned` means the feature record is gone: the article describes something
 that no longer exists in the registry. Ask before deleting it — the record may

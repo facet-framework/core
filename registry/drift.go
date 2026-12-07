@@ -24,6 +24,13 @@ type Drift struct {
 	// Registry names which of a monorepo's registries reported the entry.
 	// Empty in a project declaring none, where the name would be invented.
 	Registry string `json:"registry,omitempty"`
+	// RecordChanged reports that the record's own file <id>.yaml also changed
+	// since the baseline; an extension file alone does not count. It is set
+	// only against a baseline somebody chose, where the heuristic "the record
+	// moved with its code" is off and the entry stays listed. It says the record was edited
+	// in this window, not that the edit covers this source change: whoever
+	// reads the report still checks that.
+	RecordChanged bool `json:"recordChanged,omitempty"`
 }
 
 // ChangedFiles lists tracked and untracked changes relative to the repository
@@ -163,6 +170,9 @@ func ComputeDriftInRepository(root string, registries []Registry, ref, repositor
 		}
 
 		drift, refs := RegistryDrift(&cs, reg, anchors, followed, known)
+		if cs.Baseline.Reviewed() {
+			markRecordChanged(registries, cs.Changed(), drift)
+		}
 		report.Drift = append(report.Drift, drift...)
 		if reg.SourceView != nil {
 			for i := range refs {
@@ -213,6 +223,18 @@ func ComputeDriftInRepository(root string, registries []Registry, ref, repositor
 	return report, nil
 }
 
+// markRecordChanged sets RecordChanged on each entry whose record's contract
+// file <id>.yaml is among the changed paths, by the same rule as
+// TouchedRecords (every registry's record tree at once). An extension file
+// alone does not count: agents read extensions only on request, so editing one
+// says nothing about whether the contract followed the code.
+func markRecordChanged(registries []Registry, changed []string, drift []Drift) {
+	touched := TouchedRecords(registries, changed)
+	for i := range drift {
+		drift[i].RecordChanged = touched[drift[i].ID]
+	}
+}
+
 // StaleReferences names the records that still mention a path git has recorded
 // as renamed. The search is textual on purpose: a path can be named in
 // 'verification', in a lineage note, or in prose, and all three go stale the
@@ -232,6 +254,12 @@ func StaleReferences(reg Registry, renames map[string]string) map[string][]strin
 			continue
 		}
 		body := string(data)
+		// A path an extension names is as stale as one in the main record.
+		for _, ext := range rec.Extensions {
+			if extData, err := os.ReadFile(ext.Path); err == nil {
+				body += "\n" + string(extData)
+			}
+		}
 		for old := range renames {
 			if strings.Contains(body, old) {
 				stale[rec.ID] = append(stale[rec.ID], old)

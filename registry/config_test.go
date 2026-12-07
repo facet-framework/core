@@ -621,3 +621,18 @@ func TestADRDirectoryConfiguration(t *testing.T) {
 		t.Fatal("nil config lost default")
 	}
 }
+
+func TestSessionGlossaryConfigRejectsNonIntegerLimits(t *testing.T) {
+	root := t.TempDir()
+	for _, value := range []string{"-0.9", "0.9", "1.9", "-1", "true", "'1'", "18446744073709551615"} {
+		t.Run(value, func(t *testing.T) {
+			config := "hooks:\n  session_glossary_limit: " + value + "\n"
+			if err := os.WriteFile(filepath.Join(root, ConfigName), []byte(config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadConfig(root); err == nil || !strings.Contains(err.Error(), "hooks.session_glossary_limit") {
+				t.Fatalf("expected invalid glossary limit, got %v", err)
+			}
+		})
+	}
+}

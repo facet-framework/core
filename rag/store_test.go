@@ -1,6 +1,7 @@
 package rag
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"os"
@@ -165,6 +166,30 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	}
 	if hits[0].Text != "the second" {
 		t.Fatalf("chunk text did not survive: %q", hits[0].Text)
+	}
+}
+
+func TestLoadFromLeavesStoreUnchangedWhenIndexIsTruncated(t *testing.T) {
+	original, err := NewStore("local", "test", "", []Chunk{{ID: "one"}}, [][]float32{{1, 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded bytes.Buffer
+	if err := original.write(&encoded); err != nil {
+		t.Fatal(err)
+	}
+
+	var loaded Store
+	if err := loaded.LoadFrom(bytes.NewReader(encoded.Bytes()), "index"); err != nil {
+		t.Fatal(err)
+	}
+	for _, length := range []int{len(magic) + 12, encoded.Len() - 1} {
+		if err := loaded.LoadFrom(bytes.NewReader(encoded.Bytes()[:length]), "truncated"); err == nil {
+			t.Fatalf("loaded a truncated index with %d bytes", length)
+		}
+		if loaded.Len() != 1 || loaded.Dim != 2 {
+			t.Fatal("failed load changed the store")
+		}
 	}
 }
 

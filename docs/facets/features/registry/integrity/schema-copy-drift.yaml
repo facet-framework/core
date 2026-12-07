@@ -1,0 +1,133 @@
+schema_version: "0.1"
+id: registry/integrity/schema-copy-drift
+lifecycle: active
+intent:
+  summary: |
+    Keeps the JSON schema copies a project holds in its schema directory in
+    step with the facet that lints it. 'facet lint' validates .facetrc.yaml
+    and records against those copies, and 'facet init' installs them once, so
+    after a Core upgrade they stay at the version that wrote them and reject
+    newer keys or miss newer fields. The schema-copies check names each copy
+    that differs from the one the running facet ships, and 'facet init
+    --schemas' replaces exactly those files and nothing else of the scaffold.
+contract:
+  scenarios:
+    - id: a-differing-copy-is-reported-once-with-the-fix
+      statement: |
+        Given a project whose schema directory holds a copy of a schema this
+        facet ships, with different content
+        When 'facet lint' runs
+        Then one warning of the check schema-copies names that file and this
+        facet's version and points to 'facet init --schemas', and the run
+        still passes, because an outdated copy is work to do, not a broken build
+      post_state:
+        exit_code: 0
+    - id: formatting-is-not-drift
+      statement: |
+        Given a copy that holds the shipped schema reformatted, with other
+        line ends or indentation
+        When 'facet lint' runs
+        Then the check reports nothing, because the schema accepts the same
+        documents, while a copy that is not JSON at all is reported
+    - id: only-shipped-schemas-the-project-has-are-judged
+      statement: |
+        Given a schema directory with a file this facet does not ship, or
+        without a copy of a schema this facet ships
+        When 'facet lint' runs
+        Then the check judges every shipped schema the project has a copy of
+        and reports neither of those, because a missing copy is not stale,
+        Core reads its specification schemas from its own embedded copy, and
+        a project's own schemas are its business
+    - id: no-schema-directory-no-finding
+      statement: |
+        Given a project without a schema directory
+        When 'facet lint' runs
+        Then the check reports nothing; the schema check already says the
+        directory is missing
+    - id: the-rule-and-skip-switch-the-check
+      statement: |
+        Given lint.rules naming schema-copies with off, warning or error, or
+        '--skip schema-copies'
+        When 'facet lint' runs
+        Then the check follows it as every other check does
+    - id: refresh-replaces-only-the-differing-schema-files
+      statement: |
+        Given a project whose schema copies have drifted, and other files in
+        and beside the schema directory
+        When 'facet init --schemas' runs
+        Then each differing shipped schema is replaced with the shipped bytes
+        and printed, and nothing else changes: not the specification, the
+        lint suite, the workflow, the configuration, a file this facet does
+        not ship, nor a missing copy
+    - id: canonical-schemas-are-not-a-copy
+      statement: |
+        Given a repository that keeps its schemas at the root, as the
+        framework itself does, with no schema directory under the records
+        When 'facet lint' or 'facet init --schemas' runs, with a schema edited
+        and not yet built into the binary
+        Then the check reports nothing and the refresh writes nothing and
+        says the directory holds the canonical schemas, because the edit is
+        the source and the binary's copy is the stale one
+    - id: refresh-leaves-links-and-modes-alone
+      statement: |
+        Given a drifted copy that is a symbolic link, and another with its own
+        permission bits
+        When 'facet init --schemas' runs
+        Then the link is skipped and named, its target is not written, and the
+        replaced file keeps its permission bits
+    - id: refresh-reaches-every-registry-and-is-repeatable
+      statement: |
+        Given a project with several registries, each with its own schema
+        directory
+        When 'facet init --schemas' runs, and again
+        Then every registry's directory is refreshed once, and the second run
+        reports that the copies are up to date and writes nothing, and with
+        '-n' it prints what it would replace and writes nothing
+verification:
+  unit_tests:
+    - id: registry/lint_schema_copies_test.go::TestSchemaCopiesReportEachDifferingFileOnce
+      proves:
+        - a-differing-copy-is-reported-once-with-the-fix
+    - id: registry/lint_schema_copies_test.go::TestSchemaCopiesIgnoreFormatting
+      proves:
+        - formatting-is-not-drift
+    - id: registry/lint_schema_copies_test.go::TestSchemaCopiesIgnoreFilesTheBinaryDoesNotShipAndMissingCopies
+      proves:
+        - only-shipped-schemas-the-project-has-are-judged
+    - id: registry/lint_schema_copies_test.go::TestSchemaCopiesAreSilentWithoutASchemaDirectory
+      proves:
+        - no-schema-directory-no-finding
+    - id: registry/lint_schema_copies_test.go::TestSchemaCopiesFollowTheLintRule
+      proves:
+        - the-rule-and-skip-switch-the-check
+    - id: registry/lint_schema_copies_test.go::TestSchemaCopiesCanBeSkippedForOneRun
+      proves:
+        - the-rule-and-skip-switch-the-check
+    - id: registry/lint_schema_copies_test.go::TestRefreshSchemaCopiesChangesOnlyDifferingSchemaFilesAndIsIdempotent
+      proves:
+        - refresh-replaces-only-the-differing-schema-files
+    - id: registry/lint_schema_copies_test.go::TestRefreshKeepsTheFileModeAndSkipsSymlinkedCopies
+      proves:
+        - refresh-leaves-links-and-modes-alone
+    - id: registry/lint_schema_copies_test.go::TestCanonicalRootSchemasAreNeverJudgedAsCopies
+      proves:
+        - canonical-schemas-are-not-a-copy
+  e2e_tests:
+    - id: cli/init_test.go::TestInitSchemasLeavesCanonicalSchemasAloneAndSaysSo
+      proves:
+        - canonical-schemas-are-not-a-copy
+    - id: cli/init_test.go::TestInitSchemasRefreshesEveryRegistrysCopiesAndNothingElse
+      proves:
+        - refresh-replaces-only-the-differing-schema-files
+        - refresh-reaches-every-registry-and-is-repeatable
+    - id: cli/init_test.go::TestInitSchemasDryRunWritesNothingAndForceIsRefused
+      proves:
+        - refresh-reaches-every-registry-and-is-repeatable
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-07"
+  depends_on:
+    - registry/integrity/record-validation
+    - registry/integrity/lint-rule-severity
+    - delivery/distribution/project-scaffold

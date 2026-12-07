@@ -14,7 +14,7 @@ go build ./...
 go vet ./...
 go test ./...
 gofmt -l .
-go build -o dist/facet ./cmd/facet && ./dist/facet lint
+sh scripts/build-dev.sh && ./dist/facet lint
 ```
 
 `gofmt -l .` must print nothing. The shell lint suite
@@ -32,10 +32,13 @@ together.
 
 ## Build from source
 
-Use the Go version declared in `go.mod`:
+Use the Go version declared in `go.mod`. For a development build, use
+`sh scripts/build-dev.sh`: its version stamp names this checkout's own commit,
+where a plain `go build` in a worktree below another repository stamps that
+repository's commit.
 
 ```sh
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-X main.version=0.1.0-rc.6" -o dist/facet ./cmd/facet
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-X main.version=0.1.0-rc.7" -o dist/facet ./cmd/facet
 ./dist/facet --root examples/minimal lint
 ```
 

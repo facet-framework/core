@@ -91,7 +91,7 @@ func Calibrate(reg Registry, opts ScanOptions) (Calibration, error) {
 
 // CalibrateFrom measures a registry a caller has already read.
 func CalibrateFrom(reg Registry, features []Record, scanned []Anchor, walked []SourceFile) (Calibration, error) {
-	taxonomy, err := LoadTaxonomy(reg.TaxonomyPath())
+	taxonomy, err := reg.ReadTaxonomy()
 	if err != nil {
 		return Calibration{}, err
 	}

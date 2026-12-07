@@ -11,6 +11,8 @@ RECORDS_DIRS=$(facet_records_dirs "$REPO_ROOT")
 
 echo "=== Check orphan @facet: tag IDs ==="
 
+facet_require_anchor_tools || exit 1
+
 # Collect all @facet: IDs from source. Scan scope comes from lib.sh, so a
 # project with a non-standard layout is covered without editing this script.
 tag_ids=$(facet_source_files "$REPO_ROOT" |

@@ -6,6 +6,7 @@
 package rag
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -27,8 +28,14 @@ const magic = "FACETVEC"
 const shardThreshold = 4096
 
 // formatVersion is the on-disk layout. An index written by a newer facet is
-// refused rather than misread.
-const formatVersion uint32 = 1
+// refused rather than misread. Version 2 added the chunk's record extension,
+// so an older index, which would return extension text unfiltered, is refused
+// as well.
+const formatVersion uint32 = 2
+
+// FormatVersion is the on-disk layout version, for readers that decode an
+// index themselves.
+const FormatVersion = formatVersion
 
 // Chunk is one embeddable unit of text and where it came from.
 type Chunk struct {
@@ -48,6 +55,10 @@ type Chunk struct {
 	// Facet is the record facet the text came from — intent, contract,
 	// verification, observation, knowledge, lineage — or "article" for a doc.
 	Facet string `json:"facet"`
+	// Extension is the record extension suffix the text was read from, empty
+	// for text from the main record. rag_query leaves extension text out
+	// unless the caller includes the suffix.
+	Extension string `json:"extension,omitempty"`
 	// Path is repository-relative, so a hit names a file that is really there.
 	Path string `json:"path"`
 	// Part is the slice number when one facet was too long for a single chunk.
@@ -325,10 +336,31 @@ func LoadStore(path string) (*Store, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return readStore(f, path)
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return readStore(f, path, info.Size())
 }
 
-func readStore(r io.Reader, path string) (*Store, error) {
+// LoadFrom replaces s with a bounded index read from an already opened file.
+func (s *Store) LoadFrom(r io.Reader, path string) error {
+	const maxBytes = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxBytes {
+		return fmt.Errorf("%s: index exceeds %d bytes", path, maxBytes)
+	}
+	loaded, err := readStore(bytes.NewReader(data), path, int64(len(data)))
+	if err == nil {
+		*s = *loaded
+	}
+	return err
+}
+
+func readStore(r io.Reader, path string, size int64) (*Store, error) {
 	mark := make([]byte, len(magic))
 	if _, err := io.ReadFull(r, mark); err != nil {
 		return nil, fmt.Errorf("%s: not a FACET index: %w", path, err)
@@ -348,6 +380,11 @@ func readStore(r io.Reader, path string) (*Store, error) {
 			path, version, formatVersion)
 	}
 
+	remaining := size - int64(len(magic)) - 12
+	metadataBytes := int64(headLen) + int64(metaLen)
+	if metadataBytes > remaining || metadataBytes > int64(math.MaxInt) {
+		return nil, fmt.Errorf("%s: truncated index metadata", path)
+	}
 	head := make([]byte, headLen)
 	if _, err := io.ReadFull(r, head); err != nil {
 		return nil, fmt.Errorf("%s: truncated index: %w", path, err)
@@ -369,6 +406,11 @@ func readStore(r io.Reader, path string) (*Store, error) {
 		return nil, fmt.Errorf("%s: header says %d chunk(s), metadata holds %d", path, h.Count, len(chunks))
 	}
 
+	remaining -= metadataBytes
+	if h.Dim <= 0 || h.Count <= 0 ||
+		int64(h.Dim) > min(remaining, int64(math.MaxInt))/4/int64(h.Count) {
+		return nil, fmt.Errorf("%s: invalid or truncated vector dimensions", path)
+	}
 	raw := make([]byte, 4*h.Dim*h.Count)
 	if _, err := io.ReadFull(r, raw); err != nil {
 		return nil, fmt.Errorf("%s: truncated vectors: %w", path, err)

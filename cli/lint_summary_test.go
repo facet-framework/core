@@ -139,3 +139,34 @@ func TestInfoFindingsAreCountedApartFromWarnings(t *testing.T) {
 		t.Fatalf("each info finding is printed with its own marker:\n%s", out)
 	}
 }
+
+// A declared anchor policy adds its measurement below the summary line; a
+// report without one prints nothing about coverage.
+func TestTheSummaryPrintsDeclaredAnchorCoverage(t *testing.T) {
+	capture := func(r facet.Report) string {
+		previous := os.Stdout
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("Pipe: %v", err)
+		}
+		defer func() { os.Stdout = previous }()
+		os.Stdout = writer
+		printReport(r)
+		writer.Close()
+		os.Stdout = previous
+		var buf bytes.Buffer
+		if _, err := buf.ReadFrom(reader); err != nil {
+			t.Fatalf("reading: %v", err)
+		}
+		return buf.String()
+	}
+
+	var r facet.Report
+	r.Checked.AnchorCoverage = &facet.AnchorCoverage{Required: 431, Anchored: 412}
+	if out := capture(r); !strings.Contains(out, "412 of 431 required file(s) anchored (95%), as declared by anchors.required") {
+		t.Fatalf("summary without the coverage line:\n%s", out)
+	}
+	if out := capture(facet.Report{}); strings.Contains(out, "required file(s) anchored") {
+		t.Fatalf("a report without a declared policy must not print coverage:\n%s", out)
+	}
+}

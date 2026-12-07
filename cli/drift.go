@@ -46,6 +46,11 @@ with --baseline for a revision belonging to one source repository.
 When the baseline cannot be compared — no commit yet, a revision that does not
 exist, no git — the report says so instead of reporting no drift.
 
+Against a baseline somebody chose (--baseline, or an accepted review), an entry
+whose record file also changed in that window is printed as "followed" and
+counted apart from the open ones; the summary ends in "Clean" when none is
+open. Followed says the record was edited, not that the edit covers the change.
+
 Nothing here fails a run on drift: it is a signal for a human or an editor to
 look at, not a defect a build should block on. A baseline the caller named
 explicitly that does not resolve is an error, because that is a typo rather
@@ -246,6 +251,14 @@ func printDrift(w io.Writer, r facet.DriftReport) {
 	if r.Baseline.Status != facet.BaselineOK && r.Baseline.Status != facet.BaselineMissing {
 		return
 	}
+	open, followed := 0, 0
+	for _, d := range r.Drift {
+		if d.RecordChanged {
+			followed++
+		} else {
+			open++
+		}
+	}
 	if len(r.Drift) == 0 && len(r.StaleReferences) == 0 && len(r.ReferenceChanges) == 0 && len(r.Unreadable) == 0 {
 		if r.Baseline.Status == facet.BaselineOK {
 			fmt.Fprintln(w, "No drift found — every anchored file that changed since the baseline brought its record with it.")
@@ -253,6 +266,10 @@ func printDrift(w io.Writer, r facet.DriftReport) {
 		return
 	}
 	for _, d := range r.Drift {
+		if d.RecordChanged {
+			fmt.Fprintf(w, "followed: %s — changed: %s (%s); its record changed since the baseline too\n", qualified(d.Registry, d.ID), d.Path, d.ChangedAt)
+			continue
+		}
 		fmt.Fprintf(w, "drift: %s — changed: %s (%s)\n", qualified(d.Registry, d.ID), d.Path, d.ChangedAt)
 	}
 	for _, c := range r.ReferenceChanges {
@@ -264,8 +281,11 @@ func printDrift(w io.Writer, r facet.DriftReport) {
 	for _, p := range r.Unreadable {
 		fmt.Fprintf(w, "unreadable: %s — its content at the baseline could not be read, so what it anchored is unknown\n", p)
 	}
-	fmt.Fprintf(w, "\n%d drifted anchor(s), %d reference change(s), %d stale reference(s)\n",
-		len(r.Drift), len(r.ReferenceChanges), len(r.StaleReferences))
+	fmt.Fprintf(w, "\n%d open drifted anchor(s), %d followed in this window, %d reference change(s), %d stale reference(s)\n",
+		open, followed, len(r.ReferenceChanges), len(r.StaleReferences))
+	if open == 0 && len(r.ReferenceChanges) == 0 && len(r.StaleReferences) == 0 && len(r.Unreadable) == 0 {
+		fmt.Fprintln(w, "Clean: no drift is open. Every changed anchored file has its record changed in the same window; check that each record's text matches the code it followed.")
+	}
 }
 
 // describeReference words one reference change the same way everywhere a

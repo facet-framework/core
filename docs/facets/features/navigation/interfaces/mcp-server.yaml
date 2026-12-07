@@ -6,7 +6,9 @@ lifecycle: active
 intent:
   summary: |
     Provides registry discovery and feature lookup through MCP. Exposes records
-    for reading and reports validation findings without changing feature records.
+    for reading and reports validation findings. Records change only through
+    scenario_upsert and verification_add, which adjust one existing record
+    after validating it (authoring/guardrails/record-edit-tools).
 contract:
   scenarios:
     - id: the-reader-can-list-the-tools-the-server-advertises
@@ -67,17 +69,66 @@ contract:
         list with sizes
       post_state:
         text_limited_to_sections: true
+    - id: feature-find-matches-each-word-across-the-record
+      statement: |
+        Given a query of several words in any order and case
+        When a client calls feature_find
+        Then each word is matched on its own in the id, the intent, scenario
+        ids and statements, example cells, knowledge answers, verification ids
+        and the paths of the record's anchors
+        And a "file::test" query, or a "word:" prefix that names no declared
+        registry, is searched as text in full, not taken for a registry
+        prefix
+    - id: feature-find-ranks-records-matching-every-word-first
+      statement: |
+        Given records that match some of the query's words and records that
+        match all of them
+        When feature_find ranks them
+        Then every record matching all words comes before any partial match,
+        partial matches are still returned, and within each group a match in
+        the id or intent outranks the same word in a knowledge answer
+        And a word shorter than three characters counts towards matching all
+        words only where it stands as a whole word
+    - id: feature-find-hits-name-where-the-query-matched
+      statement: |
+        Given a word search
+        When feature_find returns a record
+        Then it carries at most three hits, each naming the field, the
+        scenario, knowledge slot, test or path that matched, and a snippet of
+        at most 120 characters
+        And the filter modes by_owner, by_lifecycle and by_anchor_path and a
+        declared registry prefix keep registry order, and the filters carry no
+        hits
+    - id: feature-get-returns-a-compact-view-by-default
+      statement: |
+        Given a feature id
+        When a client calls feature_get without full or facets
+        Then it returns the intent summary, each scenario's id with the first
+        line of its statement, the verification entries with the scenarios
+        they prove, the decision records and the size of every section, and
+        no parsed record
+        And when the record file cannot be read again for the section sizes,
+        the view leaves out only the sections
+    - id: feature-get-full-returns-the-whole-record
+      statement: |
+        Given a feature id
+        When a client calls feature_get with full set to true
+        Then it returns the whole parsed record and none of the compact fields
+        And with facets it returns the named top-level parts of the record
     - id: no-write-tools-exposed
       statement: |
         Given the MCP server of a Core build is running
         When a client lists available tools
-        Then no tool writes a record and none merges a proposal — the write
-        tools that are offered reach the glossary, which writes definitions
-        rather than a promise and lands on a branch a person merges
+        Then exactly the listed tools are offered, and none creates, deletes
+        or merges a record — records change only through scenario_upsert and
+        verification_add, which edit one scenario or test reference of an
+        existing record, and the other write tools reach the glossary, which
+        writes definitions rather than a promise and lands on a branch a
+        person merges
         And a build that links further products also serves the tools those
         products register
       post_state:
-        record_write_tools: 0
+        record_write_tools: 2
     - id: installed-server-uses-the-agent-project
       statement: |
         Scenario Outline: Start the installed server in the intended project
@@ -136,6 +187,13 @@ verification:
         - bare-id-returns-every-registrys-record
         - get-always-returns-a-list
         - unknown-id-is-an-error
+    - id: cli/mcp_search_test.go
+      proves:
+        - feature-find-matches-each-word-across-the-record
+        - feature-find-ranks-records-matching-every-word-first
+        - feature-find-hits-name-where-the-query-matched
+        - feature-get-returns-a-compact-view-by-default
+        - feature-get-full-returns-the-whole-record
     - id: cli/mcp_tickets_test.go
       proves:
         - feature-get-resolves-the-tickets-a-record-names
@@ -143,23 +201,6 @@ verification:
       proves:
         - an-id-nobody-owns-is-still-dangling
         - undeclared-registry-prefix-is-an-error
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-    answer: |
-      Enable the FACET plugin in the agent host. Codex also requires the FACET
-      CLI on the executable search path; its native MCP server uses the session
-      working directory as the registry root.
-  not_for:
-    question: "When is this the wrong tool for the job?"
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-  success_signal:
-    question: "How does the user know it worked?"
 lineage:
   owner:
     team: facet-framework

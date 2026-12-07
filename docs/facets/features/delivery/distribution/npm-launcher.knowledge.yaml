@@ -1,0 +1,10 @@
+schema_version: "0.1"
+extends: delivery/distribution/npm-launcher
+knowledge:
+  discoverability:
+    question: "Where is this available?"
+    answer: |
+      npm/launcher.js (copied into @facet-tools/core and into each separately distributed product package),
+      npm/facet-framework.js and npm/facet-tools.js; run through
+      npx facet-framework, npx facet-tools or the facet command of a global
+      facet-framework install once the packages are published.

@@ -1,0 +1,35 @@
+schema_version: "0.1"
+extends: delivery/distribution/npm-packages
+knowledge:
+  prerequisite_knowledge:
+    question: "What must a maintainer configure before staging?"
+    answer: |
+      The npm environment permits only the main branch and has no required reviewers.
+      On npmjs.com, each of the nine packages uses a stage-only trusted publisher
+      for the Core repository, workflow npm.yml and environment npm. Package
+      access requires two-factor authentication and disallows tokens.
+  not_for:
+    question: "What input is required for an npm transfer?"
+    answer: |
+      npm.yml uses a published Core release with attested archives. Local
+      packaging can generate tarballs for testing.
+  discoverability:
+    question: "Where does a maintainer start the transfer?"
+    answer: |
+      After verifying a published release, npm-dispatch in release.yml starts
+      npm.yml on main when FACET_NPM_PUBLISH is true. To start or repeat the
+      transfer manually, run gh workflow run npm.yml --ref main -f tag=<tag> in the Core
+      repository or select Actions, npm, Run workflow, then main and the tag.
+      To pack from existing archives locally, run
+      sh scripts/release-npm-pack.sh [--allow-partial] <dist>.
+  common_pitfalls:
+    question: "What can block a transfer?"
+    answer: |
+      Each trusted publisher must point to npm.yml. An already published
+      tarball with different integrity stops the job.
+  success_signal:
+    question: "How does a maintainer recognize success?"
+    answer: |
+      The workflow reports which packages await approval and which have
+      already been published. The pending tarballs are available on npmjs.com
+      for approval using 2FA.

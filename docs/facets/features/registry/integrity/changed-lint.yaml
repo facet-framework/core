@@ -1,0 +1,119 @@
+# Generated from a FACET registry maintained outside this repository.
+# Propose changes through an issue or pull request; they are carried over at the next release.
+schema_version: "0.1"
+id: registry/integrity/changed-lint
+lifecycle: active
+intent:
+  summary: |
+    Reports the lint errors and warnings of what changed since HEAD, staged,
+    unstaged or untracked, and nothing else. An agent checks its own change
+    once when the work is done instead of reading the whole registry's
+    backlog after every edit.
+contract:
+  scenarios:
+    - id: an-untouched-registry-reports-nothing
+      statement: |
+        Given a committed registry whose full lint has warnings
+        And the working tree changes only a file that is no record and carries no anchor
+        When the user runs 'facet lint --changed'
+        Then it exits 0 and reports no finding
+        And with no change at all it says that nothing changed since HEAD
+    - id: an-error-in-a-changed-record-fails
+      statement: |
+        Scenario Outline: A record error is reported however the change sits in the working tree
+          Given a committed clean registry
+          When a record with an error is <state>
+          And the user runs 'facet lint --changed'
+          Then it exits 1 and names that record
+
+          Examples:
+            | state                         |
+            | changed and staged            |
+            | changed and not staged        |
+            | added and not tracked by git  |
+    - id: warnings-of-the-change-are-reported
+      statement: |
+        Given a committed record whose lint has warnings
+        When the record file changes, or a source file anchoring it changes
+        And the user runs 'facet lint --changed'
+        Then the record's warnings are reported
+        And the run exits 0 when no error is among them
+    - id: a-removed-anchor-keeps-its-record-in-scope
+      statement: |
+        Given a committed source file whose anchor is the only one of an active record
+        When the file is deleted and the user runs 'facet lint --changed'
+        Then the record left without an anchor is reported as an error
+    - id: a-renamed-record-keeps-its-old-id-in-scope
+      statement: |
+        Given a committed record anchored in a source file
+        When the record file is moved with git mv and its id changed to match
+        And the user runs 'facet lint --changed'
+        Then it exits 1 and reports the anchor in the untouched source file
+        that still names the old id
+    - id: a-record-naming-a-changed-file-is-in-scope
+      statement: |
+        Scenario Outline: A record breaks when a file it names goes away
+          Given a committed record whose <field> names a file
+          When that file is deleted and the record file is left untouched
+          And the user runs 'facet lint --changed'
+          Then the record's finding about the missing file is reported
+
+          Examples:
+            | field                        |
+            | verification.unit_tests      |
+            | intent.decision_records      |
+    - id: a-change-stays-in-its-registry
+      statement: |
+        Given a project with two registries that both document the same id
+        And both records lint with warnings
+        When only a source file of one registry changes
+        And the user runs 'facet lint --changed'
+        Then the findings of that registry's record are reported
+        And none of the other registry's record
+    - id: changed-and-staged-are-exclusive
+      statement: |
+        Given any repository
+        When the user runs 'facet lint --changed --staged'
+        Then it fails and says the two options cannot be combined
+    - id: changed-lint-has-the-shape-of-lint
+      statement: |
+        Given a clean working tree
+        When the user runs 'facet lint --changed --json'
+        Then the output has the findings member of 'facet lint --json'
+        And an empty findings list is [] and not null
+verification:
+  unit_tests:
+    - id: "cli/lint_changed_test.go::TestLintChangedIsSilentAboutAnUntouchedRegistry"
+      proves:
+        - an-untouched-registry-reports-nothing
+    - id: "cli/lint_changed_test.go::TestLintChangedReportsErrorsInStagedUnstagedAndNewRecords"
+      proves:
+        - an-error-in-a-changed-record-fails
+    - id: "cli/lint_changed_test.go::TestLintChangedReportsWarningsOfWhatChanged"
+      proves:
+        - warnings-of-the-change-are-reported
+    - id: "cli/lint_changed_test.go::TestLintChangedSeesTheRecordADeletedAnchorLeft"
+      proves:
+        - a-removed-anchor-keeps-its-record-in-scope
+    - id: "cli/lint_changed_test.go::TestLintChangedSeesTheAnchorARenamedRecordLeft"
+      proves:
+        - a-renamed-record-keeps-its-old-id-in-scope
+    - id: "cli/lint_changed_test.go::TestLintChangedSeesTheRecordThatNamesAChangedFile"
+      proves:
+        - a-record-naming-a-changed-file-is-in-scope
+    - id: "cli/lint_changed_test.go::TestLintChangedKeepsToTheRegistryThatChanged"
+      proves:
+        - a-change-stays-in-its-registry
+    - id: "cli/lint_changed_test.go::TestLintChangedAndStagedAreExclusive"
+      proves:
+        - changed-and-staged-are-exclusive
+    - id: "cli/lint_changed_test.go::TestLintChangedJSONHasTheShapeOfLintJSON"
+      proves:
+        - changed-lint-has-the-shape-of-lint
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-06"
+  superseded_by: null
+  depends_on:
+    - registry/integrity/record-validation

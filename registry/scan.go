@@ -38,6 +38,10 @@ var provesRe = regexp.MustCompile(`@facet-proves:[ \t]*([a-z][a-z0-9-]*(?:[ \t]*
 // a scan, so files without the literal marker never reach the regex engine.
 var anchorMarker = []byte("@facet:")
 
+// surfaceMarker is the same prefilter for markup: a file that never names the
+// attribute carries no surface reference. Split so this file does not match it.
+var surfaceMarker = []byte("data-facet" + "-ref")
+
 // ignoreMarker opts a whole file out of anchor scanning.
 var ignoreMarker = []byte("@facet-ignore" + "-file")
 
@@ -132,6 +136,9 @@ type ScanOptions struct {
 	// unread, when set, collects the selected files the scan could not read.
 	// The scan itself still passes over them, as every other check expects.
 	unread *[]unreadSource
+	// surfaces, when set, collects the data-facet-ref attributes of the files
+	// the scan reads, so a caller needing both kinds reads each file once.
+	surfaces *[]SurfaceRef
 }
 
 // unreadSource is a selected file the scan could not read: its path, and its
@@ -193,7 +200,7 @@ func ScanWithFiles(root string, opts ScanOptions) ([]Anchor, []SourceFile, error
 	var anchors []Anchor
 	var files []SourceFile
 	for _, r := range roots {
-		found, walked, err := scanTreeAllowed(r, opts.files, opts.unread)
+		found, walked, err := scanTreeAllowed(r, opts.files, opts.unread, opts.surfaces)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -231,8 +238,10 @@ func NewSourceWalker(root string) (*gocodewalker.FileWalker, chan *gocodewalker.
 	return walker, files
 }
 
-func scanTree(root string) ([]Anchor, []SourceFile, error) { return scanTreeAllowed(root, nil, nil) }
-func scanTreeAllowed(root string, allowed map[string]bool, unread *[]unreadSource) ([]Anchor, []SourceFile, error) {
+func scanTree(root string) ([]Anchor, []SourceFile, error) {
+	return scanTreeAllowed(root, nil, nil, nil)
+}
+func scanTreeAllowed(root string, allowed map[string]bool, unread *[]unreadSource, surfaces *[]SurfaceRef) ([]Anchor, []SourceFile, error) {
 	walker, files := NewSourceWalker(root)
 
 	var walkErr error
@@ -259,7 +268,7 @@ func scanTreeAllowed(root string, allowed map[string]bool, unread *[]unreadSourc
 		if useGit && !gitFiles.Contains(f.Location) {
 			continue
 		}
-		found, meta, err := scanFileWithLines(f.Location)
+		found, meta, err := scanFileWithLines(f.Location, surfaces)
 		if err != nil {
 			// An unreadable file is not a lint finding; a caller measuring
 			// across files is told, so it does not report a complete result.
@@ -279,7 +288,7 @@ func scanTreeAllowed(root string, allowed map[string]bool, unread *[]unreadSourc
 func ScanFile(path string) ([]Anchor, error) { return scanFile(path) }
 
 func scanFile(path string) ([]Anchor, error) {
-	anchors, _, err := scanFileWithLines(path)
+	anchors, _, err := scanFileWithLines(path, nil)
 	return anchors, err
 }
 
@@ -287,13 +296,16 @@ func scanFile(path string) ([]Anchor, error) {
 // anchors it carries, how big it is, and whether it took itself out of the
 // scan. Any of those in a second pass would double the only expensive part of a
 // scan, which is the reading.
-func scanFileWithLines(path string) ([]Anchor, SourceFile, error) {
+//
+// surfaces, when not nil, collects the file's data-facet-ref attributes from
+// the same read.
+func scanFileWithLines(path string, surfaces *[]SurfaceRef) ([]Anchor, SourceFile, error) {
 	meta := SourceFile{Path: path}
 	if isProse(path) {
 		return nil, meta, nil
 	}
 	if info, err := os.Stat(path); err == nil && info.Size() > scanWholeFileLimit {
-		return scanLargeFile(path)
+		return scanLargeFile(path, surfaces)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -306,6 +318,9 @@ func scanFileWithLines(path string) ([]Anchor, SourceFile, error) {
 	meta.OptedOut = optsOut(data)
 	anchors := ScanContent(path, data)
 	meta.Anchored = len(anchors) > 0
+	if surfaces != nil {
+		*surfaces = append(*surfaces, ScanSurfaceContent(path, data)...)
+	}
 	return anchors, meta, nil
 }
 
@@ -321,7 +336,7 @@ const scanLargeHead = 1 << 20
 
 // scanLargeFile answers what scanFileWithLines answers for a file too large to
 // hold: the line count is exact, the anchors and the opt-out come from its head.
-func scanLargeFile(path string) ([]Anchor, SourceFile, error) {
+func scanLargeFile(path string, surfaces *[]SurfaceRef) ([]Anchor, SourceFile, error) {
 	meta := SourceFile{Path: path}
 	f, err := os.Open(path)
 	if err != nil {
@@ -365,6 +380,9 @@ func scanLargeFile(path string) ([]Anchor, SourceFile, error) {
 	meta.OptedOut = optsOut(head)
 	anchors := ScanContent(path, head)
 	meta.Anchored = len(anchors) > 0
+	if surfaces != nil {
+		*surfaces = append(*surfaces, ScanSurfaceContent(path, head)...)
+	}
 	return anchors, meta, nil
 }
 
@@ -582,9 +600,13 @@ func scanSelectedView(opts ScanOptions) ([]Anchor, []SourceFile, error) {
 			}
 		}
 		var missed []unreadSource
+		var surfaces []SurfaceRef
 		sub := ScanOptions{Dirs: opts.Dirs, files: allowed}
 		if opts.unread != nil {
 			sub.unread = &missed
+		}
+		if opts.surfaces != nil {
+			sub.surfaces = &surfaces
 		}
 		found, walked, err := ScanWithFiles(src.Root, sub)
 		if err != nil {
@@ -611,6 +633,20 @@ func scanSelectedView(opts ScanOptions) ([]Anchor, []SourceFile, error) {
 			if e != nil {
 				return nil, nil, e
 			}
+		}
+		for i := range surfaces {
+			rel, e := filepath.Rel(src.Root, surfaces[i].Path)
+			if e != nil {
+				return nil, nil, e
+			}
+			surfaces[i].Repository = src.Repository
+			surfaces[i].Reference, e = opts.View.Qualify(src.Repository, filepath.ToSlash(rel))
+			if e != nil {
+				return nil, nil, e
+			}
+		}
+		if opts.surfaces != nil {
+			*opts.surfaces = append(*opts.surfaces, surfaces...)
 		}
 		for i := range walked {
 			rel, e := filepath.Rel(src.Root, walked[i].Path)

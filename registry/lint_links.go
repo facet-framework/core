@@ -119,3 +119,32 @@ func checkRepoLink(reg Registry, rep *Report, rec Record, field, ref string) {
 func isURL(s string) bool {
 	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
 }
+
+// ReferencedPaths lists the repository-relative paths a record names, as the
+// checks read them: the file of every path-shaped verification test id, and
+// every decision record and runbook that is not a URL, without its fragment.
+// A change to any of these paths can break the record without touching it,
+// which is why 'facet lint --changed' brings the record into scope for them.
+func (r Record) ReferencedPaths() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.Trim(filepath.ToSlash(p), "/")
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, p := range r.Provenances() {
+		if rel, ok := verificationPath(p.TestID); ok {
+			add(rel)
+		}
+	}
+	for _, ref := range append(decisionRecordRefs(r), runbookRefs(r)...) {
+		if ref == "" || isURL(ref) {
+			continue
+		}
+		add(strings.SplitN(ref, "#", 2)[0])
+	}
+	return out
+}

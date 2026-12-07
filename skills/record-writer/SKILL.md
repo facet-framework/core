@@ -1,6 +1,6 @@
 ---
 name: record-writer
-description: Draft or update a FACET record using the canonical authoring skill. Use when a change needs a feature record or an existing record needs updating.
+description: Draft a new FACET record, or rework an existing one beyond single scenarios, using the canonical authoring skill. Use when a change needs a new feature record or an existing record must be restructured. To add or change one scenario or test reference, use the MCP tools scenario_upsert and verification_add instead.
 ---
 
 Read `../../agents/record-writer.md` relative to this SKILL.md. Its body is the

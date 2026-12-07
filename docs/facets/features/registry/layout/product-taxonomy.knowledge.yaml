@@ -1,0 +1,72 @@
+schema_version: "0.1"
+extends: registry/layout/product-taxonomy
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      That the first two segments of a FACET id are a product decomposition,
+      not a directory path and not a team structure — and that declaring them
+      is a product decision, which is why no tool writes the file for you.
+
+      That ids are immutable. Everything expensive about getting a taxonomy
+      wrong follows from that one property.
+
+      Every id is 'domain/capability/feature'; segment grammar alone cannot
+      establish whether a domain or capability belongs to the product, and
+      leaves granularity unconstrained across otherwise comparable registries.
+
+      Declaring the upper two levels gives both failure modes a cost at the
+      moment they happen: a record under a capability that does not exist means
+      declaring the capability first, and stopping halfway leaves declared
+      capabilities standing visibly empty.
+
+      It also moves the decision earlier than lint. An editor completing a half-
+      typed '@facet:' anchor offers the declared 'domain/capability/' prefixes
+      beside the ids that exist, so an id for a record nobody has written yet is
+      invented inside the taxonomy. A project declaring none gets no prefix at
+      all: synthesising one from whatever ids happen to exist would harden an
+      accidental structure into a recommendation.
+
+      Optional: a project without a taxonomy gets no taxonomy finding or
+      completion prefix, so adoption requires an explicit product-structure
+      decision.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a way to model the codebase. A taxonomy that mirrors the directory
+      tree or the service boundaries inherits how the code was built, which is
+      not what a reader of the documentation is looking for.
+
+      Not a way to model the organisation. Teams reorganise and ids do not;
+      lineage.owner.team is where the org chart belongs.
+
+      Not a place to list features. Records are the third level and live in
+      their own files, so a list here would be a second statement of the same
+      set, free to disagree with it.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      taxonomy.yaml in each registry's records directory, beside variants.yaml.
+      Proposed by the /facet:taxonomy skill, checked by 'facet lint', and
+      offered as completion prefixes by the language server.
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Declaring the taxonomy they wish they had rather than the one that is
+      true today, which turns every existing id into an error on the day it is
+      committed — and is the fastest way to have the whole mechanism switched
+      off.
+
+      Adding a capability to make an error go away. That turns the taxonomy
+      into a transcript of whatever was written, which is the state it exists
+      to replace.
+
+      Reading an empty-node warning as something to fix by deleting the node.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      A new record's id is chosen from a list rather than invented, and the
+      question "where does this feature belong" has an answer someone can point
+      at instead of an opinion.

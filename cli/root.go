@@ -68,6 +68,7 @@ func NewCommand(opts Options) *cobra.Command {
 		identity = *opts.Identity
 	}
 	version := identity.Version
+	facet.CoreVersion = version
 	root := &cobra.Command{
 		Use:           "facet",
 		Short:         "Keep FACET records and the code they describe from drifting apart",
@@ -78,6 +79,9 @@ func NewCommand(opts Options) *cobra.Command {
 	root.PersistentFlags().String("root", "", "repository root (default: git toplevel, else cwd)")
 	root.PersistentFlags().String("source-view", "", "select a declared implementation view (default: FACET_SOURCE_VIEW or configured default)")
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Parent() == root && cmd.Name() == "update" {
+			return nil
+		}
 		// The project's Core pin is checked before anything else, so a
 		// mismatched binary does no work at all (see corepin.go).
 		if err := enforceCorePin(cmd, version); err != nil {
@@ -115,15 +119,18 @@ func NewCommand(opts Options) *cobra.Command {
 			}
 		}
 		cmd.SetContext(context.WithValue(cmd.Context(), commandConfigKey{}, cfg))
+		if cmd.Annotations[atlasLauncherAnnotation] != "true" && !corePinExempt(cmd) {
+			maybeCheckCoreUpdate(cmd, cfg, identity)
+		}
 		return nil
 	}
-	root.AddCommand(newADRCmd(), newTestCmd(), newLintCmd(), newSpecCmd(), newDocsCmd(), newHookCmd(), newMCPCmd(version), newServeCmd(), newLSPCmd(version), newRegistriesCmd(), newBackingCmd(), newDeviationsCmd(), newDefectsCmd(), newIndexCmd(), newDriftCmd(writeProductDriftReport), newRAGCmd(), newCalibrateCmd(), newSplitCmd(), newFilterCmd(), newErrorsCmd(), newPluginCmd(), newConventionsCmd(), newSetupCmd(opts.ReaderAssets, version), newSnapshotCmd(version))
-	root.AddCommand(newVersionCmd(identity), newInitCmd(identity))
+	root.AddCommand(newADRCmd(), newTestCmd(), newLintCmd(), newSpecCmd(), newDocsCmd(), newHookCmd(), newMCPCmd(version), newServeCmd(), newLSPCmd(version), newRegistriesCmd(), newBackingCmd(), newDeviationsCmd(), newSourcesCmd(), newDefectsCmd(), newIndexCmd(), newDriftCmd(writeProductDriftReport), newRAGCmd(), newCalibrateCmd(), newSplitCmd(), newExtensionsCmd(), newFilterCmd(), newErrorsCmd(), newPluginCmd(), newConventionsCmd(), newSetupCmd(opts.ReaderAssets, version), newSnapshotCmd(version), newSurfaceRefCmd())
+	root.AddCommand(newVersionCmd(identity), newInitCmd(identity), newUpdateCmd(identity))
 	root.AddCommand(opts.Commands...)
 	registerProductCommands(root, productStore())
 	registerMissingProductCommands(root)
 	if !slices.ContainsFunc(root.Commands(), func(cmd *cobra.Command) bool { return cmd.Name() == "ui" || slices.Contains(cmd.Aliases, "ui") }) {
-		root.AddCommand(newAtlasUICmd(version))
+		root.AddCommand(newAtlasUICmd(identity))
 	}
 	return root
 }

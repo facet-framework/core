@@ -1,0 +1,31 @@
+schema_version: "0.1"
+extends: registry/integrity/schema-copy-drift
+knowledge:
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a way to write a project's own schema: a file this facet does not
+      ship is never compared or replaced.
+
+      Not a full re-scaffold. 'facet init --force' also replaces the
+      workflow and lint suite; 'facet init --schemas' touches only schema
+      copies.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Editing a schema copy by hand to loosen validation. The next refresh
+      replaces it; the change belongs in the record or the configuration.
+
+      Refreshing with an older facet than the project uses. The refresh
+      installs the schemas of the binary that runs it, so an older binary
+      downgrades newer copies; run it with the facet version the project pins.
+
+      Expecting the refresh to add a copy the project never had. A plain
+      'facet init' writes missing files and keeps existing ones.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      The schema-copies warning of 'facet lint', which names the command, and
+      'facet init --help'.
+    derive_from:
+      - anchors

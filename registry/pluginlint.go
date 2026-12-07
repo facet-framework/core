@@ -46,7 +46,7 @@ type pluginLintAnswer struct {
 // RunPluginLint calls the lint tool of every plugin installed under
 // pluginsDir that declares it, against reg, and returns their findings. An
 // empty pluginsDir, a missing directory and a directory of plugins without
-// "facet.lint" all return nil — `facet lint` then behaves exactly as it did before.
+// "facet.lint" all return nil — `facet lint` then runs without plugins.
 //
 // @facet: registry/integrity/plugin-lint
 // @facet-role: primary

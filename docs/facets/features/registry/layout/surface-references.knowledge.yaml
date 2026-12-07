@@ -1,0 +1,48 @@
+schema_version: "0.1"
+extends: registry/layout/surface-references
+knowledge:
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a way to say where a feature is implemented. That is the @facet:
+      tag; a surface never satisfies orphan-records or anchor-roles.
+
+      Not a selector in the record. The record stays free of DOM knowledge;
+      the markup points at the record, as code does.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Building the value from variables. A JSX expression or a Vue binding is
+      skipped by the scan, so a wrong id in it is never reported; write the
+      value as a literal where the element is declared.
+
+      Expecting a Go or Python string to count. Only markup and script files
+      are read for surfaces.
+
+      Setting the attribute before the scenario has a test. A scenario no
+      test claims through proves is an error (check surface-refs-tested, which
+      lint.rules can set apart from surface-refs), so write the test and its
+      proves first.
+
+      Referencing the feature without a scenario. It is allowed, but an
+      overlay can then colour the element only by the whole feature, and
+      lint warns on active records.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      Writing data-facet-ref="feature-id#scenario-id", or a token from
+      'facet surface-ref new', on the element in JSX, HTML or a Vue template;
+      docs/ANCHOR-GUIDE.md describes the grammar and the private mapping.
+    derive_from:
+      - anchors
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      'facet lint' reports no surface-refs or surface-refs-tested finding, and 'facet snapshot'
+      lists the element under scan.surfaces.
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      Feature ids and scenario ids as records declare them, and that the
+      scan reads source, not built HTML: a production build may strip the
+      attribute without changing what lint sees.

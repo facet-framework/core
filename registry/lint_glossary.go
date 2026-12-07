@@ -74,7 +74,7 @@ func lintEmptyGlossaryCategories(reg Registry, rep *Report, glossary *Glossary) 
 // term but is very nearly one.
 func lintGlossaryNearMiss(reg Registry, rep *Report, features []Record, glossary *Glossary) {
 	terms := glossary.TermSet()
-	judge := newNearMissJudge(terms)
+	judge := newNearMissJudge(terms, reg.config.NearMissInflections())
 
 	for _, rec := range features {
 		// Sorted output from a per-record map, so a registry linted twice says

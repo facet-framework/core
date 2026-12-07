@@ -89,6 +89,11 @@ func LoadVariantMap(path string) (*VariantMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseVariantMap(data)
+}
+
+// parseVariantMap decodes variant-map content already in memory.
+func parseVariantMap(data []byte) (*VariantMap, error) {
 	var m VariantMap
 	if err := yaml.Unmarshal(data, &m); err != nil {
 		return nil, err

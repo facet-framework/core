@@ -1,0 +1,63 @@
+schema_version: "0.1"
+extends: registry/history/drift-cli
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      A git working tree and a project that has adopted FACET. Without an
+      explicit baseline or repository selection, outside a Git repository
+      the command still exits cleanly, and the report's baseline
+      status says "no-repository" so an empty list is not read as no drift.
+
+      The Stop hook and callers inside the binary use the same drift functions.
+      External callers can shell out to 'facet drift --json', just as they can
+      use 'facet lint --json', so they need not duplicate git-status parsing,
+      anchor matching or prose-file exclusions.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a semantic gate. Drift findings alone do not fail a run; 'facet lint'
+      checks structural errors. An explicitly requested baseline or repository
+      that cannot be compared still causes a nonzero exit.
+
+      Not a substitute for the Stop hook's per-session dedup. Every call
+      recomputes drift fresh against the working tree as it stands right now;
+      nothing here remembers what it already told a session about.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      'facet drift' or 'facet drift --json' from a shell in the project.
+      In legacy directory mode, use --repository with --baseline for a revision
+      in a declared source clone; findings keep workspace-relative paths.
+      With source_views, select --source-view and use the logical --repository
+      identity; findings use repository:path and local bindings choose the
+      checkout. An editor extension can shell out to it for a "flag anchored
+      code that drifted from its record" quick fix, the same way it can shell
+      out to 'facet lint --json'.
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Treating a non-empty drift list as a failed command. With a valid
+      comparison, findings still return exit 0; a caller must choose whether
+      to gate on them. Check baseline.status as well: an invalid explicit
+      baseline or repository selection is an operational failure, not a
+      semantic drift finding.
+
+      Looking for a deleted anchored file under 'drift'. Drift is read from
+      the changed file itself, so a deletion has nothing left to scan there;
+      it is listed under 'referenceChanges' instead, read from the baseline
+      and, for private anchors, from the clone's sidecar.
+
+      Reading a clean result against HEAD as "the registry is up to date". It
+      covers the uncommitted work only; the first line of the output says
+      which baseline was used. With independent source clones, inspect every
+      repositories entry; one accepted baseline does not establish a review
+      for a different clone that still compares against HEAD.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      'facet drift --json' against a repository with an uncommitted, anchored
+      edit prints a drift entry naming that file; against a clean tree it
+      prints an empty report.

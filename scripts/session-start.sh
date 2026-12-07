@@ -39,15 +39,25 @@ Working rules:
   the handover for human review. Leave an answer absent only when evidence
   cannot answer it, and flag the missing owner input outside the YAML.
   Never invent owner facts, permissions, entry points or usage history.
-- Record each design or architecture decision as a decision record in the
-  ADR directory (docs/adr unless .facetrc.yaml sets adr.directory): its
-  context, the decision and the reason for it. List it in
-  'intent.decision_records' of every record it shapes.
+- Write a decision record only when at least two real alternatives were
+  weighed and the choice binds future work. Put it in the ADR directory
+  (docs/adr unless .facetrc.yaml sets adr.directory) with its context, the
+  decision and the reason for it, and list it in 'intent.decision_records' of
+  every record it shapes. A bug fix that restores intended behaviour, a
+  refactor without a new rule, or a single edge-case scenario needs none.
 - Write each edge case as its own contract scenario: a boundary, a rejected
   input, a conflict or an exception to the normal flow. When the reason for
   the rule is known, state it in the scenario.
+- Place '@facet:' anchors only on code this change implements. Never anchor
+  untouched code as a side task.
+- Read records through the plugin's MCP tools (feature_find, feature_get,
+  read_facet for part of a large record, anchor_resolve, anchor_list) rather
+  than cat, sed or rg over the records directory.
+- Do not run 'facet lint' after each edit. Run 'facet lint --changed' once
+  when the work is done, before handing it over or opening a pull request.
 
-Run 'facet lint' for the counts and the findings.
+$(facet_record_guide)
+
 Run 'facet conventions' for each registry's authoring conventions document."
   exit 0
 fi
@@ -59,14 +69,14 @@ FEATURES_DIR="$RECORDS_DIR/features"
 REL_RECORDS=${RECORDS_DIR#"$ROOT"/}
 
 count_lifecycle() {
-  find "$FEATURES_DIR" -name '*.yaml' 2>/dev/null |
+  find "$FEATURES_DIR" -name '*.yaml' ! -name '*.*.yaml' 2>/dev/null |
     while IFS= read -r f; do
       grep -h "^lifecycle:[[:space:]]*$1" "$f" 2>/dev/null
     done |
     wc -l | tr -d ' '
 }
 
-TOTAL=$(find "$FEATURES_DIR" -name '*.yaml' 2>/dev/null | wc -l | tr -d ' ')
+TOTAL=$(find "$FEATURES_DIR" -name '*.yaml' ! -name '*.*.yaml' 2>/dev/null | wc -l | tr -d ' ')
 # An adopted registry without records still gets the working rules: it is
 # where the first features, edge cases and decisions are written.
 
@@ -74,7 +84,7 @@ ACTIVE=$(count_lifecycle active)
 PLANNED=$(count_lifecycle planned)
 DEPRECATED=$(count_lifecycle deprecated)
 
-SPEC_VERSION=$(find "$FEATURES_DIR" -name '*.yaml' 2>/dev/null |
+SPEC_VERSION=$(find "$FEATURES_DIR" -name '*.yaml' ! -name '*.*.yaml' 2>/dev/null |
   head -n 1 |
   while IFS= read -r f; do
     grep -h '^schema_version:' "$f" 2>/dev/null | head -n 1 |
@@ -96,7 +106,7 @@ Variants: $VARIANT_NAMES(declared in ${VARIANT_MAP#"$ROOT"/}).
 fi
 
 # The project's conventions document, if it keeps one. Empty otherwise, so
-# the context of a project without one is exactly what it was before.
+# a project without one adds nothing to the context.
 CONVENTIONS=$(facet_conventions_block "$ROOT")
 
 INDEX=$(facet_record_index "$ROOT")
@@ -126,17 +136,24 @@ Working rules:
   the handover for human review. Leave an answer absent only when evidence
   cannot answer it, and flag the missing owner input outside the YAML.
   Never invent owner facts, permissions, entry points or usage history.
-- Record each design or architecture decision as a decision record in the
-  ADR directory (docs/adr unless .facetrc.yaml sets adr.directory): its
-  context, the decision and the reason for it. List it in
-  'intent.decision_records' of every record it shapes.
+- Write a decision record only when at least two real alternatives were
+  weighed and the choice binds future work. Put it in the ADR directory
+  (docs/adr unless .facetrc.yaml sets adr.directory) with its context, the
+  decision and the reason for it, and list it in 'intent.decision_records' of
+  every record it shapes. A bug fix that restores intended behaviour, a
+  refactor without a new rule, or a single edge-case scenario needs none.
 - Write each edge case as its own contract scenario: a boundary, a rejected
   input, a conflict or an exception to the normal flow. When the reason for
   the rule is known, state it in the scenario.
+- Place '@facet:' anchors only on code this change implements. Never anchor
+  untouched code as a side task.
+- Read records through the plugin's MCP tools (feature_find, feature_get,
+  read_facet for part of a large record, anchor_resolve, anchor_list) rather
+  than cat, sed or rg over the records directory.
+- Do not run 'facet lint' after each edit. Run 'facet lint --changed' once
+  when the work is done, before handing it over or opening a pull request.
 
-Available skills: authoring (write records), anchoring (place tags),
-lint (verify), knowledge (surface open questions). Select them through your
-host skill picker.${CONVENTIONS:+
+$(facet_record_guide)${CONVENTIONS:+
 
 $CONVENTIONS}
 ${INDEX}

@@ -20,6 +20,10 @@ type Record struct {
 	SchemaVersion string         `yaml:"schema_version"`
 	Lifecycle     string         `yaml:"lifecycle"`
 	Fields        map[string]any `yaml:"-"`
+	// Extensions are the record's extension files (<stem>.<suffix>.yaml),
+	// already merged into Fields. MainFields returns the main record alone.
+	Extensions []RecordExtension `yaml:"-"`
+	main       map[string]any
 }
 
 // loadRecordDecode is the private, one-source-parse view used by LoadRecord.
@@ -197,7 +201,11 @@ func (r Record) Provenances() []Provenance {
 
 // LoadRecord reads and decodes a single record.
 func LoadRecord(path, category string) (Record, error) {
-	data, err := os.ReadFile(path)
+	return loadRecordWith(path, category, os.ReadFile)
+}
+
+func loadRecordWith(path, category string, read func(string) ([]byte, error)) (Record, error) {
+	data, err := read(path)
 	if err != nil {
 		return Record{}, err
 	}
@@ -215,6 +223,12 @@ func loadYAMLFields(path string) map[string]any {
 	if err != nil {
 		return nil
 	}
+	return decodeYAMLFields(data)
+}
+
+// decodeYAMLFields is loadYAMLFields for content already in memory. Empty or
+// malformed content yields nil, which the schema check then reports.
+func decodeYAMLFields(data []byte) map[string]any {
 	var fields map[string]any
 	if err := yaml.Unmarshal(data, &fields); err != nil {
 		return nil
@@ -242,13 +256,19 @@ func (r Registry) LoadCategory(category string) (records []Record, err error) {
 
 func (r Registry) loadCategory(category string) ([]Record, error) {
 	dir := r.CategoryDir(category)
-	if !isDir(dir) {
+	if info, err := r.StatReadPath(dir); err != nil || !info.IsDir() {
 		return nil, nil
 	}
 	var paths []string
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+	err := r.WalkReadPath(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		// A dotted stem is an extension file (<stem>.<suffix>.yaml), never a
+		// record of its own; attachExtensions reads the declared ones and lint
+		// reports the rest.
+		if _, _, extension := SplitExtensionPath(path); extension {
+			return nil
 		}
 		if !d.IsDir() && filepath.Ext(path) == ".yaml" {
 			paths = append(paths, path)
@@ -262,7 +282,7 @@ func (r Registry) loadCategory(category string) ([]Record, error) {
 
 	records := make([]Record, 0, len(paths))
 	for _, p := range paths {
-		rec, err := LoadRecord(p, category)
+		rec, err := r.loadRecordFull(p, category, r.ReadFile)
 		if err != nil {
 			return nil, err
 		}

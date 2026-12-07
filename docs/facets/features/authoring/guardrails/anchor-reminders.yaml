@@ -123,36 +123,6 @@ verification:
         - bulk-tool-edits-carry-anchor-context
         - clean-bash-is-silent
         - a-bash-event-stays-bounded-on-a-large-dirty-tree
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-    answer: |
-      An anchor is the only thing tying a record to the code it describes, and
-      it is the part that is easiest to write and forget. What rots the other
-      way — a rename that leaves a record pointing at a path nobody has — is the
-      drift notice's job, not this one's.
-
-      The reminder is once per feature per file. A prompt that repeats on every
-      keystroke is one people stop reading, so a marker records that it has been
-      said — and is cleared when the record moves, because the obligation is
-      then genuinely new. Markers expire rather than accumulating forever.
-  not_for:
-    question: "When is this the wrong tool for the job?"
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Expecting the record-update reminder on every edit. It fires once per
-      file per session, so a second edit to the same file is silent by design,
-      not because the change is considered harmless.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      Editing a file that carries an '@facet:' anchor produces a reminder
-      naming the feature it implements.
 lineage:
   owner:
     team: facet-framework

@@ -1,0 +1,129 @@
+schema_version: "0.1"
+id: registry/layout/record-extensions
+lifecycle: active
+intent:
+  summary: |
+    Splits a record into its main record and extension files next to it, so
+    an agent reading a feature gets the behaviour contract without the
+    material it rarely needs, and asks for the rest by name.
+    The project's .facetrc.yaml decides which fields live in which extension;
+    a field the record schema requires always stays in the main record, and
+    every field lives in exactly one place. Tooling still works on the full
+    record.
+contract:
+  scenarios:
+    - id: without-configuration-nothing-changes
+      statement: |
+        Given a project whose .facetrc.yaml declares no 'extensions'
+        When the records are loaded and the migration runs
+        Then every field is read from the main record
+        And no file is changed
+    - id: the-migration-moves-configured-fields
+      statement: |
+        Given a project that places knowledge and scenario media in extensions
+        When 'facet extensions apply' runs
+        Then those fields move into <stem>.<suffix>.yaml with their comments
+        And lines outside the moved blocks stay as they were
+        And a second run changes nothing
+        And lint reports no extension finding
+    - id: removing-a-field-from-the-configuration-moves-it-back
+      statement: |
+        Given records migrated into extensions
+        When a field is removed from the configuration and the migration runs again
+        Then the field returns to the main record
+        And an extension left without fields is deleted
+    - id: the-migration-never-loses-or-doubles-a-field
+      statement: |
+        Given a field written both in the main record and in its extension, or an extension entry for a scenario the main record no longer has
+        When 'facet extensions apply' runs
+        Then it fails with an error naming the files
+        And nothing is written
+        And a record whose scenario starts with a field to move is skipped and reported while the others are migrated
+      post_state:
+        severity: error
+    - id: lint-reports-every-misplaced-field
+      statement: |
+        Given a configured field written in the main record, a field its extension is not assigned, a wrong extends, an unknown scenario id, an undeclared suffix and an extension without a record
+        When 'facet lint' runs
+        Then each is an error naming the file
+        And the check can be skipped by its name
+      post_state:
+        severity: error
+    - id: an-invalid-configuration-is-reported
+      statement: |
+        Given an 'extensions' section with a bad suffix, a required field, an unknown field or a field in two extensions
+        When 'facet lint' runs or the migration starts
+        Then lint reports each problem
+        And the migration writes nothing
+      post_state:
+        severity: error
+    - id: a-registry-replaces-the-project-extensions
+      statement: |
+        Given a project-level 'extensions' and one registry declaring its own
+        When the registries are resolved
+        Then that registry uses only its own and every other registry the project's
+    - id: agent-reads-show-the-main-record-unless-included
+      statement: |
+        Given a record with a knowledge extension
+        When feature_get, read_facet or feature_find is called without include
+        Then the knowledge is neither shown nor searched
+        And the compact view lists the extension with its size
+        When include names knowledge
+        Then it is shown, read verbatim naming its file, and searched
+        And a wildcard or an undeclared suffix is an error
+    - id: writers-use-the-configured-file
+      statement: |
+        Given a project that places defects in the defects extension
+        When 'facet defects backfill' records a fix
+        Then the fix is written to <stem>.defects.yaml and not to the main record
+        And a record edit tool asked to write a field placed in an extension refuses and names that file
+    - id: the-corpus-carries-extensions-beside-records
+      statement: |
+        Given a record with an extension file
+        When the corpus is built
+        Then the extension text is in recordExtensions under the record's path and its suffix
+        And it is not listed among the records
+    - id: the-split-check-reads-extensions
+      statement: |
+        Given a record split into children, the parent's knowledge in its extension
+        When 'facet split --check' compares them and a child carries the knowledge in its own extension
+        Then nothing is reported lost
+        When that child's extension was left behind
+        Then the knowledge is reported lost
+    - id: a-new-project-starts-with-the-default-extensions
+      statement: |
+        Given a project without FACET
+        When 'facet init' runs
+        Then .facetrc.yaml declares the media, knowledge, provenance and defects extensions
+        And an existing .facetrc.yaml is kept, also with --force
+verification:
+  unit_tests:
+    - id: registry/record_extensions_test.go
+      proves:
+        - without-configuration-nothing-changes
+        - the-migration-moves-configured-fields
+        - removing-a-field-from-the-configuration-moves-it-back
+        - the-migration-never-loses-or-doubles-a-field
+        - lint-reports-every-misplaced-field
+        - an-invalid-configuration-is-reported
+        - a-registry-replaces-the-project-extensions
+        - writers-use-the-configured-file
+    - id: cli/record_extensions_test.go
+      proves:
+        - agent-reads-show-the-main-record-unless-included
+        - writers-use-the-configured-file
+        - the-split-check-reads-extensions
+    - id: cli/scaffold/scaffold_test.go
+      proves:
+        - a-new-project-starts-with-the-default-extensions
+    - id: corpus/corpus_test.go
+      proves:
+        - the-corpus-carries-extensions-beside-records
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-07"
+  superseded_by: null
+  depends_on:
+    - registry/layout/multi-registry
+    - registry/history/defect-ledger

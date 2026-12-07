@@ -1,36 +1,36 @@
 {
-  "version": "0.1.0-rc.5",
-  "core": "0.1.0-rc.5",
+  "version": "0.1.0-rc.6",
+  "core": "0.1.0-rc.6",
   "platforms": {
     "darwin/amd64": {
-      "archive": "facet-atlas_0.1.0-rc.5_darwin_amd64.tar.gz",
-      "sha256": "b865d69c95b92529a225142584036fbfcffa5de84445bf53ff0d81360e58cc09",
-      "size": 20191461
+      "archive": "facet-atlas_0.1.0-rc.6_darwin_amd64.tar.gz",
+      "sha256": "e82e5eb20373d0ab5989616cdac6aca605c3a00b5369566c73896a8606d8cec8",
+      "size": 20391388
     },
     "darwin/arm64": {
-      "archive": "facet-atlas_0.1.0-rc.5_darwin_arm64.tar.gz",
-      "sha256": "7ee9900758d44ccc20f86e50c318f2be485ad6671972e5c95b49730e610d14c6",
-      "size": 18924206
+      "archive": "facet-atlas_0.1.0-rc.6_darwin_arm64.tar.gz",
+      "sha256": "d754442ed31dc099e000a774d5852659fe0f835d25c3b242d246f549c6e3228b",
+      "size": 19104487
     },
     "linux/amd64": {
-      "archive": "facet-atlas_0.1.0-rc.5_linux_amd64.tar.gz",
-      "sha256": "d7a593e859d6e28652167f01401c78a33da98af642fa6c1a2a210344254449a3",
-      "size": 19509636
+      "archive": "facet-atlas_0.1.0-rc.6_linux_amd64.tar.gz",
+      "sha256": "bb1269aeb2a77a714075d14986779785b8fb088abdb0474bef0db49eb1121009",
+      "size": 19708142
     },
     "linux/arm64": {
-      "archive": "facet-atlas_0.1.0-rc.5_linux_arm64.tar.gz",
-      "sha256": "116a89c520a281084d257fa17743af87676eebcde103a56c83a5cec6b7f0950b",
-      "size": 17888362
+      "archive": "facet-atlas_0.1.0-rc.6_linux_arm64.tar.gz",
+      "sha256": "304f8405bbac294615f42e7a69f824faa0945f752f311da7223a5945035ffd73",
+      "size": 18067377
     },
     "windows/amd64": {
-      "archive": "facet-atlas_0.1.0-rc.5_windows_amd64.zip",
-      "sha256": "6b234e139f21491384a0f55988b1b31aeb41721754e69ca3b0e8839d65bc83b9",
-      "size": 20086559
+      "archive": "facet-atlas_0.1.0-rc.6_windows_amd64.zip",
+      "sha256": "817208d99d461cdab4b2b888ec3f4b6da04f7ce19edbacedb2d49caca1a9013c",
+      "size": 20301195
     },
     "windows/arm64": {
-      "archive": "facet-atlas_0.1.0-rc.5_windows_arm64.zip",
-      "sha256": "32d5c257afa5f6813a9a99aede612ea577ced6a93b2c05aa9b792e143432caa8",
-      "size": 18244939
+      "archive": "facet-atlas_0.1.0-rc.6_windows_arm64.zip",
+      "sha256": "800e99730cb8584533db7fd585a28709387fc548560ef9e13f263dfb2d14859f",
+      "size": 18435061
     }
   }
 }

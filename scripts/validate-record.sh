@@ -34,6 +34,12 @@ case "$FILE" in
 *) exit 0 ;;
 esac
 
+# A dotted stem (<id>.<suffix>.yaml) is a record extension: it is no record
+# on its own, and the binary validates it as part of the record it extends.
+case "${FILE##*/}" in
+?*.*.yaml) exit 0 ;;
+esac
+
 REL=${FILE#"$ROOT"/}
 case "${FILE#"$RECORDS_DIR"/}" in
 features/*.yaml)

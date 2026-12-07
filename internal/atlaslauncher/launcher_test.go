@@ -455,3 +455,24 @@ func TestUnsupportedPlatformNamesTheSupportedPlatforms(t *testing.T) {
 		}
 	}
 }
+
+func TestStartSelectionChecksUpdatesOnlyForReaderLaunch(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, true},
+		{[]string{"--yes", "--no-open"}, true},
+		{[]string{"--no-update-check", "--no-open"}, false},
+		{[]string{"--atlas-version"}, false},
+		{[]string{"--update"}, false},
+		{[]string{"--help"}, false},
+		{[]string{"--remove"}, false},
+		{[]string{"--global"}, false},
+	} {
+		_, _, got, err := StartSelection(tc.args)
+		if err != nil || got != tc.want {
+			t.Errorf("args %v: check updates = %t, %v; want %t", tc.args, got, err, tc.want)
+		}
+	}
+}

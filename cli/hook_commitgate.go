@@ -32,14 +32,14 @@ func commitLintWithSourceView(root, command, selected string) (facet.Report, err
 	}
 
 	if configAt(selectedRoot, ":").DriftNoticeOff() && !configAt(selectedRoot, "HEAD:").DriftNoticeOff() {
-		return facet.Report{}, fmt.Errorf("this commit sets hooks.drift_notice: off in %s; switching the drift notice off is a decision for the person running the session, not for the agent. It can be committed with FACET_SKIP_COMMIT_GATE=1 set in the environment Claude Code was started with, or from a terminal", facet.ConfigName)
+		return facet.Report{}, fmt.Errorf("this commit sets hooks.drift_notice: off in %s; switching the drift notice off is a decision for the person running the session, not for the agent. It can be committed with FACET_SKIP_COMMIT_GATE=1 set in the environment the agent session (Claude Code or Codex) was started with, or from a terminal", facet.ConfigName)
 	}
 	if commitGateOffAt(selectedRoot, "HEAD:") {
 		return facet.Report{}, nil
 	}
 
 	if commitGateOffAt(selectedRoot, ":") {
-		return facet.Report{}, fmt.Errorf("this commit sets hooks.commit_gate: off in %s; switching the gate off is a decision for the person running the session, not for the agent. It can be committed with FACET_SKIP_COMMIT_GATE=1 set in the environment Claude Code was started with, or from a terminal", facet.ConfigName)
+		return facet.Report{}, fmt.Errorf("this commit sets hooks.commit_gate: off in %s; switching the gate off is a decision for the person running the session, not for the agent. It can be committed with FACET_SKIP_COMMIT_GATE=1 set in the environment the agent session (Claude Code or Codex) was started with, or from a terminal", facet.ConfigName)
 	}
 	return stagedLintWithSourceView(selectedRoot, selected)
 }

@@ -59,7 +59,8 @@ contract:
         Given a project the scaffold has just finished
         When the FACET Lint workflow it wrote is read
         Then it is the workflow FACET Core publishes, byte for byte, with no
-        paths filter and no secret, and it runs tools/facet-lint/facet
+        paths filter, no branch filter and no secret, and it runs
+        tools/facet-lint/facet
         And tools/facet-lint/facet is the published dispatcher with its anchor
         lines removed and nothing else changed but, from a release build, its
         pinned version, so what it installs, checksum-verified, is a version
@@ -98,7 +99,7 @@ contract:
       statement: |
         Given the source tree a binary is built from
         When the payload the binary carries is compared with that tree's
-        schemas, specification, lint suite, dispatcher and published workflow
+        schemas, specification, lint suite, dispatcher and project workflow
         Then each is the same file, the lint suite and the dispatcher with only
         their anchor lines removed, and a payload that has fallen behind its
         sources fails a test instead of shipping old files
@@ -154,60 +155,6 @@ verification:
         - a-release-build-pins-its-own-version
         - an-unknown-option-is-refused
         - an-unusable-target-is-refused-before-the-first-write
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-    answer: |
-      That it is half of adoption and says so. The tree it leaves is a project
-      with FACET installed and nothing documented — .facetignore is empty on
-      purpose, and no record exists yet. Reading the closing report is the
-      whole of the handover.
-
-      This is the mechanical half of adoption, and it runs as 'facet init' from
-      the FACET Core binary alone: the binary carries every file it writes, so a
-      release archive or an npm install scaffolds with no source checkout, no
-      plugin and no network. The plugin's shell scaffold writes the same tree.
-
-      What it deliberately does not do is decide anything. The contents of
-      .facetignore and the first record are judgements about a particular
-      repository, and a scaffold that guessed them would be wrong quietly. So
-      those are written empty, named in the closing report, and left to the
-      /facet:init skill and the person running it. The CI workflow lints every
-      pull request, without a paths filter that could match nothing.
-
-      Nothing it writes overwrites what a project already has, because the
-      common second run is a repair rather than a reset — and a repair that
-      silently replaced a tuned workflow would cost the tuning. Replacing is
-      available and has to be asked for.
-  not_for:
-    question: "When is this the wrong tool for the job?"
-    answer: |
-      Not an upgrade. A project whose records are behind the current schema
-      needs a migration kit; the scaffold keeps every file that exists, so
-      running it against an adopted project is very nearly a no-op and none of
-      what it left alone was checked for being current.
-
-      Not a back-fill. It installs the tooling and writes no records. A
-      codebase that already ships features needs a dedicated adoption sprint
-      with the same review gates as any other record, not forty guessed ones.
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Adding a 'paths:' filter to the workflow that misses a directory with
-      anchors: a workflow whose paths match nothing never runs and never says
-      so, so the gate reads as installed and green while having never executed.
-
-      Reaching for '-f' ('--force') to fix a project that looks wrong. What it replaces is
-      whatever the project changed deliberately, a tuned workflow first.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      The linter passes on a project that had never run it, and the report
-      above it lists three things still to do rather than none.
 lineage:
   owner:
     team: facet-framework

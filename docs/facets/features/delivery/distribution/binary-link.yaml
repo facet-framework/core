@@ -81,18 +81,6 @@ verification:
         - candidates-are-writable-user-directories-on-the-shell-path
         - windows-gets-a-wrapper-not-a-symlink
         - no-binary-behind-current-means-no-link
-knowledge:
-  not_for:
-    question: "When is this the wrong tool for the job?"
-    answer: |
-      Not an installer and not a PATH manager. It links one file. A system
-      directory is never offered, and the user's startup files are never
-      edited, however convenient that would be.
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Linking before the dispatcher has run once: there is no current pointer
-      yet, and the command says so instead of linking to nothing.
 lineage:
   owner:
     team: facet-framework

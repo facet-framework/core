@@ -1,0 +1,120 @@
+schema_version: "0.1"
+id: registry/integrity/scenario-sources
+lifecycle: active
+intent:
+  summary: |
+    Records where a contract scenario's statement came from (FACET §3.2) and lists every scenario by that source. A scenario read from the code alone and a test written against both pass together whether or not anybody wanted the behaviour, so a reader needs to know which promises an owner stated. Listing them gives the owner the scenarios still to confirm.
+contract:
+  scenarios:
+    - id: declared-sources-are-accepted
+      source: code-review
+      statement: |
+        Given a scenario declaring 'source: code-review' or 'source: owner'
+        When the record is validated against the shipped schema
+        Then it validates
+      post_state:
+        source_findings: 0
+    - id: undeclared-source-value-is-rejected
+      source: code-review
+      statement: |
+        Given a scenario declaring a source other than 'code-review' or 'owner'
+        When the record is validated against the shipped schema
+        Then validation fails naming the 'source' field
+      post_state:
+        severity: error
+    - id: owner-source-beside-a-deviation-is-rejected
+      source: code-review
+      statement: |
+        Given a scenario declaring 'source: owner' and a 'deviation'
+        When the record is validated against the shipped schema
+        Then validation fails naming the 'source' field
+      post_state:
+        severity: error
+    - id: code-review-source-beside-a-deviation-is-accepted
+      source: code-review
+      statement: |
+        Given a scenario declaring 'source: code-review' and a 'deviation'
+        When the record is validated against the shipped schema
+        Then it validates
+      post_state:
+        source_findings: 0
+    - id: scenarios-are-listed-by-source
+      source: code-review
+      statement: |
+        Given records whose scenarios declare 'owner', 'code-review' or no source
+        When 'facet sources' runs
+        Then every scenario is listed under its feature with its source
+        And a scenario without a source shows a dash rather than a blank
+        And each scenario lists the verification entries that name it
+        And a count per source closes the listing
+      post_state:
+        exit_code: 0
+    - id: tested-code-review-scenarios-are-counted
+      source: code-review
+      statement: |
+        Given a scenario declaring 'source: code-review' that a verification entry names
+        When 'facet sources' runs
+        Then the closing lines count it among the code-review scenarios that have a test
+      post_state:
+        exit_code: 0
+    - id: listing-filters-by-source
+      source: code-review
+      statement: |
+        Given records with scenarios of every source
+        When 'facet sources --source code-review' runs
+        Then only the scenarios declaring 'source: code-review' are listed
+      examples:
+        - name: sources
+          columns: [filter, listed]
+          rows:
+            - [code-review, "scenarios declaring 'source: code-review'"]
+            - [owner, "scenarios declaring 'source: owner'"]
+            - [unrecorded, scenarios declaring no source]
+      post_state:
+        exit_code: 0
+    - id: listing-limits-to-named-features
+      source: code-review
+      statement: |
+        Given records of several features
+        When 'facet sources' runs with feature ids or id prefixes as arguments
+        Then only the scenarios of features named exactly or below a named prefix are listed
+      post_state:
+        exit_code: 0
+    - id: unknown-filter-is-a-usage-error
+      source: code-review
+      statement: |
+        Given a '--source' value other than 'owner', 'code-review' or 'unrecorded'
+        When 'facet sources' runs
+        Then the command fails naming the accepted values
+      post_state:
+        exit_code: 1
+    - id: empty-listing-says-so
+      source: code-review
+      statement: |
+        Given no contract scenario matches
+        When 'facet sources' runs
+        Then it prints that no contract scenario matches
+        And '--json' prints an empty array
+      post_state:
+        exit_code: 0
+verification:
+  unit_tests:
+    - id: registry/scenario_source_test.go
+      proves:
+        - declared-sources-are-accepted
+        - undeclared-source-value-is-rejected
+        - owner-source-beside-a-deviation-is-rejected
+        - code-review-source-beside-a-deviation-is-accepted
+    - id: cli/sources_test.go
+      proves:
+        - scenarios-are-listed-by-source
+        - tested-code-review-scenarios-are-counted
+        - listing-filters-by-source
+        - listing-limits-to-named-features
+        - unknown-filter-is-a-usage-error
+        - empty-listing-says-so
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-06"
+  superseded_by: null

@@ -57,7 +57,8 @@ The file is meant for a pipeline: a consumer that ingests it sees the
 registry as of this commit.
 
 A snapshot is not source-free. Every anchor carries the first source line
-below it, and the scan lists every file it read. '--no-excerpts' drops the
+below it, every data-facet-ref surface the line it sits on, and the scan
+lists every file it read. '--no-excerpts' drops the
 source lines; the file list stays, because a consumer's coverage figures are
 built from it. The local checkout path is never written.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -88,6 +89,9 @@ built from it. The local checkout path is never written.`,
 						anchors[i].Excerpt = ""
 					}
 					corpus.Scan.Anchors[id] = anchors
+				}
+				for i := range corpus.Scan.Surfaces {
+					corpus.Scan.Surfaces[i].Excerpt = ""
 				}
 			}
 
@@ -127,7 +131,7 @@ built from it. The local checkout path is never written.`,
 	}
 	cmd.Flags().StringVarP(&out, "out", "o", "", "file to write ('-' or empty for stdout)")
 	cmd.Flags().StringVar(&registry, "registry", "", "registry to freeze, in a repository that declares several")
-	cmd.Flags().BoolVar(&noExcerpts, "no-excerpts", false, "drop the source line quoted under every anchor")
+	cmd.Flags().BoolVar(&noExcerpts, "no-excerpts", false, "drop the source line quoted under every anchor and on every surface")
 	return cmd
 }
 

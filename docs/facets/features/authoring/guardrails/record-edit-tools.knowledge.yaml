@@ -1,0 +1,40 @@
+schema_version: "0.1"
+extends: authoring/guardrails/record-edit-tools
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      The FACET plugin's MCP server must be running for the agent, and the
+      record must already exist. The session-start guide names the scenario
+      shape and the verification kinds the tools take.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Creating a new record or record type, restructuring a record, changing
+      its lifecycle, removing a scenario or a verification entry, or editing
+      intent, knowledge or lineage; those are written by hand following the
+      authoring skill. A record that uses YAML anchors, inline scenarios or a
+      scenario id twice is refused and edited by hand as well.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    derive_from:
+      - anchors
+    answer: |
+      The session-start context names scenario_upsert and verification_add as
+      the default path for adjusting a record; both appear in the MCP tool
+      list of 'facet mcp'.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      A numeric example cell sent as a JSON number loses its written form, so
+      1.0 is written as 1; send it as a string to keep it. A proves list is
+      only as true as the test body: the tool checks that the scenario
+      exists, not that the test exercises it.
+      Leaving examples out of scenario_upsert keeps an outline's table; pass
+      an empty list to remove it. A call refused because the record changed
+      meanwhile is safe to repeat.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      The tool returns the action taken and a unified diff, and git diff shows
+      only the changed lines of the one record.

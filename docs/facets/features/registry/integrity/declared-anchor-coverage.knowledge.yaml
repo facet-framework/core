@@ -1,0 +1,33 @@
+schema_version: "0.1"
+extends: registry/integrity/declared-anchor-coverage
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      That 'sources' says where FACET scans and anchors.required says where an
+      anchor is mandatory. A required pattern outside the scanned directories
+      selects nothing, and lint says so.
+
+      That patterns are relative to the repository. A file a source view scans
+      from another checkout is outside their reach and never required.
+
+      That a file counts as anchored when it carries at least one anchor. One
+      anchor on one function of twenty makes the whole file count. The number
+      measures which files are claimed, not how much of each file is.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a proof that the records are correct. An anchored file can belong to
+      a record that no longer describes it; drift checks answer that question.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Anchoring a file to whichever record sounds closest to clear the warning.
+      A wrong anchor makes a record claim code it does not describe. If no
+      record should ever claim the file, add it to anchors.exempt instead.
+  success_signal:
+    question: "How does the user know it worked?"

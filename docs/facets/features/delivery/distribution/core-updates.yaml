@@ -1,0 +1,54 @@
+schema_version: "0.1"
+id: delivery/distribution/core-updates
+lifecycle: active
+intent:
+  summary: |
+    Checks GitHub for an installable FACET Core release and offers the
+    installation route. Optional periodic checks surface that release while
+    people use the CLI.
+contract:
+  scenarios:
+    - id: manual-check-offers-a-newer-release
+      statement: |
+        Given the running Core version and a published newer release with a platform archive and checksums
+        When a user runs facet update
+        Then the command shows the newer version, the GitHub release page and installation steps for the current install origin
+    - id: release-selection-respects-version-and-channel
+      statement: |
+        Given releases that include stable versions, release candidates and drafts
+        When Core checks for an update
+        Then it selects the highest eligible SemVer above the running version
+        And only a release candidate build can select another release candidate
+        And drafts and releases without the platform archive and checksums are ignored
+    - id: opted-in-checks-respect-the-interval
+      statement: |
+        Given automatic checks enabled in .facetrc.yaml with a positive interval
+        When interactive commands run concurrently or repeatedly during that interval
+        Then one process reserves the update check in the user cache and contacts GitHub
+        And a failed attempt consumes that interval
+        And the check does not change the command's output on stdout or install a release
+    - id: update-checks-respect-core-pins
+      statement: |
+        Given a project with an exact Core version pin
+        When a user runs an ordinary FACET command or checks explicitly with facet update
+        Then the automatic check is skipped
+        And the manual command identifies a conflicting version pin
+        And for a matching version with an exact build pin it asks the user to verify the build identity
+verification:
+  unit_tests:
+    - id: "cli/update_test.go::TestCoreUpdateOfferSelectsTheRunningInstallCache"
+      proves:
+        - manual-check-offers-a-newer-release
+    - id: "cli/update_test.go::TestCoreUpdateNoticeDistinguishesVersionAndBuildPins"
+      proves:
+        - update-checks-respect-core-pins
+    - id: "internal/coreupdate/check_test.go::TestCheckSelectsPublishedPlatformRelease"
+      proves:
+        - release-selection-respects-version-and-channel
+    - id: "internal/coreupdate/check_test.go::TestClaimCheckRateLimitsConcurrentAttempts"
+      proves:
+        - opted-in-checks-respect-the-interval
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-03"

@@ -109,8 +109,9 @@ Fix the records or the anchors, then commit again. Run 'facet-lint' for the full
 report.
 
 To commit anyway, FACET_SKIP_COMMIT_GATE=1 must be set in the
-environment Claude Code was started with. Prefixing it to the git command does
-not reach this gate. An agent cannot set it: ask the person running the session."
+environment the agent session (Claude Code or Codex) was started with.
+Prefixing it to the git command does not reach this gate. An agent cannot
+set it: ask the person running the session."
 
 if command -v jq >/dev/null 2>&1; then
   jq -n --arg r "$REASON" \

@@ -1,0 +1,14 @@
+schema_version: "0.1"
+extends: delivery/distribution/binary-link
+knowledge:
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not an installer and not a PATH manager. It links one file. A system
+      directory is never offered, and the user's startup files are never
+      edited, however convenient that would be.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Linking before the dispatcher has run once: there is no current pointer
+      yet, and the command says so instead of linking to nothing.

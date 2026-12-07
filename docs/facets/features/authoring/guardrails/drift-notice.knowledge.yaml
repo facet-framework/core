@@ -1,0 +1,38 @@
+schema_version: "0.1"
+extends: authoring/guardrails/drift-notice
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      The project needs an adopted registry and source anchors. In legacy
+      directory mode, independent clones must be declared in sources. With
+      source_views, shared repository IDs and ignored local bindings select
+      the checkouts, and implementation paths use repository:path. Reviewing
+      incoming commits needs an accepted baseline or an explicit reviewed revision.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      The notice is a review signal, not a semantic audit or a retirement
+      decision. Against HEAD it only covers uncommitted changes.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      The Stop hook reports new affected records at the end of a turn.
+      Use 'facet drift --json' to inspect the comparison and the catch-up
+      skill to review incoming commits.
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Treating a clean outer repository as proof its source clones are current.
+      Their comparisons run independently. Repeated notices are deduplicated
+      in one session, so use the CLI to inspect the remaining review scope.
+      Deduplication requires a stable session id and writable marker storage.
+      When storage cannot be written, the hook emits the review rather than
+      silently suppressing it; the same notice can then recur.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      The first notice names the affected record and source path in its
+      review reason. The same notice does not block the next Stop again.

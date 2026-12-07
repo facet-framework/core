@@ -18,6 +18,13 @@ trap 'rm -f "$TMP_JSON"' EXIT
 
 echo "=== Validate FACET schemas ==="
 
+# A registries block is resolved with awk. Without it the declared records
+# directories silently become the default layout and nothing declared is
+# validated, so this is an error whatever FACET_STRICT_DEPS says.
+if facet_declares_registries "$REPO_ROOT" && [ -z "$FACET_RECORDS_DIR" ]; then
+  facet_require_anchor_tools || exit 1
+fi
+
 # Missing yq/ajv is a skip by default so the check degrades gracefully on a
 # developer machine; set FACET_STRICT_DEPS=1 (as CI does) to make it an error.
 facet_require_tool ajv
@@ -53,7 +60,10 @@ validate_one() {
     fi
     ;;
   esac
-  if ! ajv validate -s "$schema" -d "$TMP_JSON" 2>&1; then
+  # strictTypes only logs "missing type" notes about the schema's own
+  # structure, once per record. Real schema errors (unknown keywords, invalid
+  # formats) stay errors under the remaining strict checks.
+  if ! ajv validate --strict-types=false -s "$schema" -d "$TMP_JSON" 2>&1; then
     FAILED=1
   fi
 }
@@ -104,7 +114,9 @@ validate_dir() {
   schema=$(schema_for_category "$category")
   dir="$RECORDS_DIR/$category"
 
-  count=$(find "$dir" -name '*.yaml' 2>/dev/null | wc -l | tr -d ' ')
+  # A dotted stem (<id>.<suffix>.yaml) is a record extension, not a record;
+  # 'facet lint' validates it as part of the full record.
+  count=$(find "$dir" -name '*.yaml' ! -name '*.*.yaml' 2>/dev/null | wc -l | tr -d ' ')
   if [ "$count" -eq 0 ]; then
     echo "  No $category records found — skipping."
     return 0
@@ -117,7 +129,7 @@ validate_dir() {
     [ -z "$f" ] && continue
     validate_one "$f" "$schema"
   done <<LIST
-$(find "$dir" -name '*.yaml' 2>/dev/null | sort)
+$(find "$dir" -name '*.yaml' ! -name '*.*.yaml' 2>/dev/null | sort)
 LIST
 }
 

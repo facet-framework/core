@@ -98,6 +98,7 @@ contract:
         Given a new drift notice in the binary or the shell path
         When the Stop hook returns the review reason
         Then it asks for a current check with facet drift --json in the affected repository or worktree
+        And it names facet lint --changed as the check to run once the work is done
         And then asks for a complete final report on the original task
         And requires correcting outdated statements while keeping to the authorised scope
     - id: concurrent-notices-claim-delivery-once
@@ -140,6 +141,11 @@ contract:
         When the native Stop hook reports the ensuing drift
         Then the finding names the linked checkout and its changed file
         And a later independent finding for the same record in the primary checkout is delivered
+    - id: review-locations-match-delivered-notices
+      statement: |
+        Given a session has worked in multiple checkouts
+        When a Stop invocation emits new review notices
+        Then the review locations list only checkouts with a notice in that invocation
 verification:
   integration_tests:
     - id: "cli/spec_drift_cmd_test.go::TestSpecDriftStopHookReportsCachedMoveOnce"
@@ -149,6 +155,12 @@ verification:
       proves:
         - report-unpinned-specification-case-from-cache
   unit_tests:
+    - id: "cli/hook_endofwork_test.go::TestStopReviewNamesTheEndOfWorkLint"
+      proves:
+        - review-notice-restores-task-completion
+    - id: "cli/hook_test.go::TestStopListsOnlyCheckoutsWithNewNotices"
+      proves:
+        - review-locations-match-delivered-notices
     - id: "cli/hook_worktree_regression_test.go::TestDriftNoticeAttributesCodexWorkdirToLinkedWorktree"
       proves:
         - codex-shell-edits-are-reported-for-their-worktree
@@ -174,42 +186,6 @@ verification:
     - id: "cli/source_drift_test.go::TestSourceDriftCLIUsesCloneBaselineAndAcceptsWorkspacePath"
       proves:
         - incoming-source-clone-changes-are-noticed
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-    answer: |
-      The project needs an adopted registry and source anchors. In legacy
-      directory mode, independent clones must be declared in sources. With
-      source_views, shared repository IDs and ignored local bindings select
-      the checkouts, and implementation paths use repository:path. Reviewing
-      incoming commits needs an accepted baseline or an explicit reviewed revision.
-  not_for:
-    question: "When is this the wrong tool for the job?"
-    answer: |
-      The notice is a review signal, not a semantic audit or a retirement
-      decision. Against HEAD it only covers uncommitted changes.
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    answer: |
-      The Stop hook reports new affected records at the end of a turn.
-      Use 'facet drift --json' to inspect the comparison and the catch-up
-      skill to review incoming commits.
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Treating a clean outer repository as proof its source clones are current.
-      Their comparisons run independently. Repeated notices are deduplicated
-      in one session, so use the CLI to inspect the remaining review scope.
-      Deduplication requires a stable session id and writable marker storage.
-      When storage cannot be written, the hook emits the review rather than
-      silently suppressing it; the same notice can then recur.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      The first notice names the affected record and source path in its
-      review reason. The same notice does not block the next Stop again.
 lineage:
   owner:
     team: facet-framework

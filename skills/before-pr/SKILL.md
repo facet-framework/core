@@ -29,7 +29,15 @@ committed, staged, unstaged and untracked changes.
 
 ## 2. Settle every finding in the branch
 
-For each id in `drift`, read the record and `git diff "$base" -- <path>`:
+Read the output by its two kinds of entry. `drift:` lines (JSON: `drift[]`
+without `recordChanged`) are open: the record file did not change in this
+branch. `followed:` lines (`recordChanged: true`) have their record's contract file
+`<id>.yaml` edited in the branch (an extension file alone does not count);
+that is still your check to make, because a record edit proves nothing about
+whether it covers the code change.
+
+For each id in `drift` (open or followed), read the record and
+`git diff "$base" -- <path>`:
 
 - **Behaviour changed** — update the record in this branch with
   `/facet:authoring`: intent, scenarios, verification ids, invalidated
@@ -42,7 +50,20 @@ Repair every entry in `referenceChanges` and `staleReferences`; a deletion or
 a removed anchor needs the evidence from `$base`. Do not answer owner-only
 Knowledge slots — name them as open questions in the PR body.
 
-Then rerun `facet drift --baseline "$base"` and the FACET lint. Every
+**Done state:** every `drift` entry is either `followed` (record contract file
+edited in the branch) or still `drift:` with its "unchanged" line written for
+the PR body. `Clean: no drift is open` appears only when every entry is
+`followed`; an entry you settled with a PR-body line stays `drift:` and keeps
+the summary from saying Clean, so the PR-body line is the record of it. The
+command exits 0 either way; the summary line and `recordChanged` are the
+signal, not the exit code. Do not look for an empty `drift` list: against a
+chosen baseline it never empties, because the branch's own record edits do not
+remove their entries.
+
+Then rerun `facet drift --baseline "$base"`, and run `facet lint --changed`
+once as the end-of-work check while the last edits are still uncommitted: it
+reports the errors and warnings of the records and anchored files that
+changed since HEAD, and nothing about records this branch did not touch. Every
 remaining finding must have either a record change in the branch or a line
 for the PR body.
 

@@ -1,0 +1,155 @@
+# Generated from a FACET registry maintained outside this repository.
+# Propose changes through an issue or pull request; they are carried over at the next release.
+schema_version: "0.1"
+id: registry/layout/surface-reference-tokens
+lifecycle: active
+intent:
+  summary: |
+    'facet surface-ref new' issues an opaque data-facet-ref token for a
+    feature and its scenarios and records the pair in the registry's private
+    surface-refs.json. It checks the target against the records first and
+    never rewrites or reuses an existing entry.
+contract:
+  scenarios:
+    - id: a-token-is-added-to-the-mapping
+      statement: |
+        Given a target naming a feature record and scenarios it declares
+        When 'facet surface-ref new' runs
+        Then it draws a canonical 128-bit token no entry holds, adds it to the
+        registry's surface-refs.json, creating the file when absent, keeps
+        every existing entry as written with sorted keys, and prints the token
+        or, with --json, the entry
+        And a second call for the same target adds a second token
+    - id: concurrent-additions-all-land
+      statement: |
+        Given several 'facet surface-ref new' runs of one user on one machine
+        against one registry at once
+        When they finish
+        Then the mapping holds every token they printed, because each run
+        reads and rewrites the file under a lock kept in the user cache
+        And every route to the records directory, through a symlink or in
+        another spelling of a case-insensitive file system, takes that lock
+        And the records directory gains no file but the mapping, so the commit
+        gate and a staged lint of the next change pass
+    - id: the-lock-directory-is-private
+      statement: |
+        Given a run of 'facet surface-ref new'
+        When it places its lock
+        Then the lock directory is facet/locks in the user cache, or without
+        a user cache on Unix facet-locks-<uid> in the temporary directory,
+        and on platforms without user ids such as Windows an error naming the
+        missing user cache directory
+        And on Unix a new lock directory and the facet directory above it in
+        the user cache are created 0700, and an existing lock directory of the
+        current user with a looser mode is restricted to 0700
+        And a lock directory that is a symlink, not a directory, owned by
+        another user or still open to others after restricting it, or whose
+        parent others can write without a sticky bit, is refused with an
+        error naming it, also in the user cache
+        And a symlink in place of the lock file is refused, not followed
+    - id: the-file-mode-is-kept
+      statement: |
+        Given a mapping file with permissions its owner set, or none yet
+        When 'facet surface-ref new' rewrites or creates it
+        Then an existing file keeps its mode and a new one gets 0644, like
+        the other registry files
+    - id: an-invalid-target-or-mapping-is-refused
+      statement: |
+        Given a target that breaks the grammar, names an unknown feature, an
+        undeclared or repeated scenario or another registry, or a mapping file
+        that is not valid
+        When 'facet surface-ref new' runs
+        Then it fails without printing a token and leaves the mapping file as
+        it was, or absent
+    - id: the-registry-is-selected
+      statement: |
+        Given a project with several registries
+        When 'facet surface-ref new' runs
+        Then the mapping of the registry named by --registry, the target's
+        prefix or the only registry with the feature receives the token, and
+        a feature in several registries or a prefix contradicting --registry
+        is refused
+verification:
+  unit_tests:
+    - id: "registry/surface_map_test.go::TestNewSurfaceTokenIsCanonicalAndUnique"
+      proves:
+        - a-token-is-added-to-the-mapping
+    - id: "registry/surface_map_test.go::TestAddSurfaceRefCreatesAndExtendsTheMapping"
+      proves:
+        - a-token-is-added-to-the-mapping
+    - id: "registry/surface_map_test.go::TestAddSurfaceRefNeverReusesAToken"
+      proves:
+        - a-token-is-added-to-the-mapping
+    - id: "registry/surface_map_test.go::TestAddSurfaceRefConcurrentAdditionsAllLand"
+      proves:
+        - concurrent-additions-all-land
+    - id: "registry/surface_map_test.go::TestAddSurfaceRefLeavesOnlyTheMappingInTheRecords"
+      proves:
+        - concurrent-additions-all-land
+    - id: "registry/surface_map_test.go::TestAddSurfaceRefFollowsASymlinkedRecordsDirectory"
+      proves:
+        - a-token-is-added-to-the-mapping
+    - id: "registry/surface_map_unix_test.go::TestSurfaceMapLockFollowsTheDirectoryNotItsPath"
+      proves:
+        - concurrent-additions-all-land
+    - id: "registry/surface_map_test.go::TestSurfaceMapLockIgnoresCaseOnCaseInsensitiveFileSystems"
+      proves:
+        - concurrent-additions-all-land
+    - id: "internal/lockdir/lockdir_test.go::TestDirUsesTheUserCache"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestDirCreatesTheCacheLocksPrivate"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestDirFallsBackToAPrivateTempDirectory"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestDirRestrictsALooseLockDirectoryOfTheUser"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestDirRefusesALockDirectoryThatStaysOpen"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestDirRefusesAnUnsafeLockDirectory"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestDirRefusesAForeignLockDirectory"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestDirChecksTheParentOfTheLockDirectory"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_unix_test.go::TestOpenFileRefusesASymlink"
+      proves:
+        - the-lock-directory-is-private
+    - id: "registry/surface_map_unix_test.go::TestAddSurfaceRefRefusesASymlinkedLockFile"
+      proves:
+        - the-lock-directory-is-private
+    - id: "internal/lockdir/lockdir_other_test.go::TestDirFailsWithoutAUserCache"
+      proves:
+        - the-lock-directory-is-private
+    - id: "registry/surface_map_unix_test.go::TestAddSurfaceRefKeepsTheFileMode"
+      proves:
+        - the-file-mode-is-kept
+    - id: "registry/surface_map_test.go::TestAddSurfaceRefRejectsInvalidTargetsAndKeepsTheMapping"
+      proves:
+        - an-invalid-target-or-mapping-is-refused
+    - id: "cli/surface_ref_test.go::TestSurfaceRefNewRejectsAnUnknownTarget"
+      proves:
+        - an-invalid-target-or-mapping-is-refused
+    - id: "cli/surface_ref_test.go::TestSurfaceRefNewSelectsTheRegistry"
+      proves:
+        - the-registry-is-selected
+  e2e_tests:
+    - id: "cli/surface_ref_test.go::TestSurfaceRefNewKeepsStagedLintClean"
+      proves:
+        - concurrent-additions-all-land
+    - id: "cli/surface_ref_test.go::TestSurfaceRefNewIssuesATokenLintResolves"
+      proves:
+        - a-token-is-added-to-the-mapping
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-05"
+  depends_on:
+    - registry/layout/surface-references

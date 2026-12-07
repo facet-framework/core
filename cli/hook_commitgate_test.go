@@ -200,8 +200,13 @@ func TestTheEscapeHatchIsDescribedTruthfully(t *testing.T) {
 		if !strings.Contains(got, `"permissionDecision":"deny"`) {
 			t.Fatalf("%q must be denied: %s", command, got)
 		}
-		if !strings.Contains(got, "environment Claude Code was started with") {
+		if !strings.Contains(got, "environment the agent session (Claude Code or Codex) was started with") {
 			t.Errorf("%q: the escape hatch must say it belongs to the session environment: %s", command, got)
+		}
+		// The gate runs under Claude Code and under Codex; naming only one
+		// sends a Codex user to an environment that does not exist for them.
+		if strings.Contains(got, "Claude Code was started") || !strings.Contains(got, "Codex") {
+			t.Errorf("%q: the escape hatch must name both hosts: %s", command, got)
 		}
 	}
 }

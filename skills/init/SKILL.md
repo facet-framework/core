@@ -11,13 +11,17 @@ project working directory. Install the whole plugin to retain those resources.
 Adoption has a mechanical half and a judgement half. The scaffold does the
 mechanical half; you do the rest.
 
-The scaffold exists twice and writes the same tree: `facet-init`, the plugin's
-script, and `facet init`, a command of the FACET Core binary that carries
-every file it writes (it needs no plugin checkout, and `npx facet-framework
-init` runs it once the npm packages are published). Both take `-n` for a dry
-run and `-f` to replace existing files. The steps below use `facet-init`;
+The scaffold has one source, the `facet init` command of the FACET Core
+binary. `facet-init`, the plugin's script, only runs it, so both write the same
+tree, `.facetrc.yaml` included. The binary carries every file it writes and
+needs no plugin checkout; `npx facet-framework@<version> init` runs it. Both
+take `-n` for a dry run and `-f` to replace existing files. The steps below
+use `facet-init`;
 `facet init` works the same wherever a Core binary with that command is on
-PATH.
+PATH. `facet-init` pins the Core version of the plugin it belongs to
+(`FACET_VERSION` in `bin/facet`) and ignores an older `facet` on PATH; it needs
+network access once when no binary of that version is installed yet, and none
+afterwards.
 
 ## 0. Offer the full setup first
 
@@ -69,7 +73,9 @@ variable belongs in their shell profile so the linter agrees locally.
 
 To move the project to another FACET version, re-run `facet-init -f` from
 that version's plugin or `facet init -f` from that version's binary, or set
-`FACET_VERSION` in the workflow env.
+`FACET_VERSION` in the workflow env. To bring only the schema copies up to
+date, which `facet lint` reports as `schema-copies` warnings, run
+`facet init --schemas`; it leaves everything else alone.
 
 ## 4. Fill in `.facetignore` — this part is yours too
 

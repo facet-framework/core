@@ -282,36 +282,94 @@ it once, naming the bad prefix.
 
 ---
 
-## Severity per lint check
+## Severity and options per lint check
 
-`lint.rules` sets how loudly single lint checks speak. It is a top-level key,
-so one map holds for every registry of the project, like `error_codes`; there
-is no per-registry override.
+`lint.rules` sets how loudly single lint checks speak and, for a check that
+has any, its options. It is a top-level key, so one map holds for every
+registry of the project, like `error_codes`; there is no per-registry
+override. An entry takes one of the two shapes ESLint uses: the severity
+alone, or a list of the severity and the check's options, so switching a
+check and changing its defaults sit in one place.
 
 ```yaml
 # .facetrc.yaml
 lint:
   rules:
-    proves: warning              # off | warning | error
+    surface-refs: warning        # off | warning | error
+    surface-refs-tested: off
     proves-anchored: error       # experimental, off unless set
+    sizing: [warning, { max_scenarios: 30 }]
 ```
+
+Options per check:
+
+| Check | Option | Default | Meaning |
+| --- | --- | --- | --- |
+| `sizing` | `max_scenarios` | `12` | An active record with more contract scenarios is reported. Gate 3 of the sizing test (FACET §2.1.1) still aims at two to nine; the option moves only the warning. At least `2`. |
+| `glossary-near-miss` | `builtin_inflections` | `true` | The built-in rule, which knows no language, reads a term plus one to three letters, or a term whose last one or two letters are replaced by up to three, as the term itself. `false` switches it off. It hides some typos at the end of a word, such as `Recorx` for `Record`. |
+| `glossary-near-miss` | `inflections` | none | A list of `{term, word}` pairs for the project's language, in addition to the built-in rule. A term ending in `term` may appear ending in `word`, on a stem of at least three letters. `term` may be empty; `word` may not. Letters only. |
+
+For a language the built-in rule does not cover, declare its endings:
+
+```yaml
+lint:
+  rules:
+    glossary-near-miss:
+      - warning
+      - inflections:
+          - { term: "", word: x }     # French: bateau, bateaux
+          - { term: io, word: i }     # Italian: scenario, scenari
+```
+
+As in ESLint, the list form always names the severity first; restate
+`warning` to keep a check's built-in severity while changing its options.
 
 - `off` stops the check from running. `warning` and `error` restate the
   severity of every finding the check reports, in both directions: a warning
   can be raised to an error as well as an error lowered.
 - A check that is not listed keeps its built-in severity.
-- A name that is no check, or a value other than `off`, `warning` or `error`,
-  is reported by `facet lint` as an error of the check `config` naming the
-  entry; the entry is ignored, and every other command carries on, so a typo
+- A name that is no check, an entry of neither shape, a severity other than
+  `off`, `warning` or `error`, or an option the check does not accept or a
+  value it cannot take is reported by `facet lint` as an error of the check
+  `config` naming the entry; the whole entry is ignored, and every other command carries on, so a typo
   never stops work that has nothing to do with lint. `facet lint --help` lists
-  the names; `config`,
-  `conventions`, `id-path` and the shared-claims categories are valid too.
+  the names; `config`, `conventions`, `id-path` and the shared-claims
+  categories are valid too.
 - The record-write hook and the language server follow the rules too. A
   plugin's findings (`plugin-lint:<id>`) answer to the `plugin-lint` rule.
 - `facet lint --skip <check>` still works and wins for that one run.
 
+### Schema copies after an upgrade
+
+`facet lint` validates `.facetrc.yaml` and the records against the schema
+copies in the registry's schema directory, which `facet init` installed once.
+A Core upgrade does not touch them, so they stay at the version that
+installed them and reject keys or miss fields a newer one knows. The check `schema-copies`
+warns, once per file, about each copy that differs from the one the running
+facet ships; formatting and line ends do not count. The check judges every shipped schema the project has a copy of. A file
+facet does not ship, a missing copy, a project without a schema directory
+and a repository that keeps its schemas at the root (the framework's own
+layout, where they are the source and not a copy) are not reported. It is a
+warning by default and follows `lint.rules` like any check
+(`schema-copies: off`).
+
+`facet init --schemas` replaces exactly those copies with the shipped ones,
+in the schema directory of every registry, and prints each file it changed.
+Nothing else is touched, and a second run changes nothing; `-n` shows what
+would change. A copy that is a symbolic link is skipped and named, and a
+replaced file keeps its permissions. Run it with the facet version the
+project uses: an older binary would downgrade newer copies. A copy that is
+missing is not created by it; a plain
+`facet init` writes missing files and keeps existing ones.
+
 `proves-anchored` is experimental and off unless `lint.rules` names it; see
 the `@facet-proves:` section of [ANCHOR-GUIDE.md](ANCHOR-GUIDE.md).
+
+`surface-refs-mapping` reports, as info, opaque `data-facet-ref` tokens whose
+targets could not be checked because the registry has no private
+`surface-refs.json`. Set it to `error` where the mapping must be present, or
+`off` to drop the note; see the `data-facet-ref` section of
+[ANCHOR-GUIDE.md](ANCHOR-GUIDE.md).
 
 ---
 
@@ -440,3 +498,37 @@ Include the optional local product with `path: .` when the workspace owns
 records itself. Run `facet registries` for the comparison or `facet ui` with
 a workspace-capable Atlas for the combined reader. Commands run inside a member
 continue to use its own configuration.
+
+## Keep images and videos with records
+
+Set a project-relative directory in `.facetrc.yaml`.
+
+```yaml
+record_media:
+  directory: docs/record-media
+```
+
+Add an optional `media` to a feature record or directly to one of its
+contract scenarios. Both paths are relative to that directory. The
+`.facetrc.yaml` that `facet init` writes assigns both fields to the `media`
+extension (`extensions: media: [media, contract.scenarios.media]`), so they
+go into `<id>.media.yaml` next to the record, and each scenario entry there
+carries its `id`:
+
+```yaml
+# checkout/payment.media.yaml
+schema_version: "0.1"
+extends: checkout/payment
+media: checkout/overview.png
+contract:
+  scenarios:
+    - id: payment-declined
+      media: checkout/payment-declined.mp4
+```
+
+Without an `extensions` section, both fields sit in the main record instead.
+
+Atlas displays PNG, JPEG, GIF, and WebP images up to 16 MiB and plays MP4
+and WebM videos up to 128 MiB using codecs supported by the browser. Keep
+the directory dedicated to media that readers of the project may view.
+In a workspace, each product uses the directory from its own configuration.

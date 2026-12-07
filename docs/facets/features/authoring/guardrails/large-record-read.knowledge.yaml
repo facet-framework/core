@@ -1,0 +1,18 @@
+schema_version: "0.1"
+extends: authoring/guardrails/large-record-read
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+  not_for:
+    question: "When is this the wrong tool for the job?"
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      Reading a large record whole is refused with a table of sections, and
+      read_facet returns only the section asked for.

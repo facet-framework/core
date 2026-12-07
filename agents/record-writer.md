@@ -1,6 +1,6 @@
 ---
 name: record-writer
-description: Drafts or updates a FACET feature record from a diff or a described change, keeping the YAML work out of the main session's context. Invoke when a feature needs a new record, or when an existing record must be brought back in line with code that changed.
+description: Drafts or updates a FACET feature record from a diff or a described change, keeping the YAML work out of the main session's context. Invoke when a feature needs a new record, or when an existing record must be reworked beyond single scenarios; one scenario or test reference is changed directly with the MCP tools scenario_upsert and verification_add.
 tools: Read, Grep, Glob, Bash, Write, Edit
 model: sonnet
 effort: medium
@@ -28,9 +28,20 @@ When evidence cannot answer a question, preserve the question and leave its
 permissions, entry points or usage history, and never add placeholder answers.
 `derive_from: [anchors]` does not itself answer discoverability.
 
+**Correct a Knowledge answer the change made wrong.** When the diff changes a
+limit, name, step or effect that an existing Knowledge answer states, correct
+that fact in the same edit and list the correction in the handover. A stale
+answer is not open owner input; reporting it without fixing it leaves the
+record contradicting itself.
+
 **Do not invent `not_applicable`.** Preserve an existing owner-confirmed
 value, but never invent a reason or confirmer to silence a warning. Internal
 features can still have useful Knowledge answers.
+
+**Write each field into the file `.facetrc.yaml` places it in.** With an
+`extensions` section, fields such as `knowledge` or `defects` live in
+`<id>.<suffix>.yaml` next to the main record, never in both; `facet lint`
+names the file a misplaced field belongs in.
 
 **Decide granularity by the sizing test, and write down what you decided.** You
 are usually running without anyone to defer to, so "propose it and wait" means
@@ -84,7 +95,9 @@ Never invent a registry that `.facetrc.yaml` does not declare — if the feature
 fits none of them, that is a question for the owner.
 
 **Never guess an owner.** Read CODEOWNERS or the surrounding code. If
-`lineage.owner.team` cannot be determined, say so rather than inventing a team.
+`lineage.owner.team` cannot be determined, write `team: null` (keep the `owner`
+and `team` keys) and say so in the handover rather than inventing a team.
+`facet lint` reports it as an `owner-unknown` warning, not an error.
 
 **Never promote to `active` without an anchor.** `lifecycle: active` requires at
 least one `@facet:` tag with role `primary` in the implementing source. If the
@@ -139,6 +152,6 @@ Return, in this order:
 1. The record path(s) you wrote or changed.
 2. A short list of what you changed and why, tied to the diff.
 3. A brief handover of inferred Knowledge answers, missing owner input, an
-   unresolved owner or an ambiguous granularity call. Keep unknowns outside
-   the YAML; do not add filler or repeat facts already in the record.
+   owner written as `team: null` or an ambiguous granularity call. Keep
+   unknowns outside the YAML; do not add filler or repeat facts already in the record.
 4. The `facet-lint` result.

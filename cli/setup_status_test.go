@@ -577,3 +577,14 @@ func TestTestRunnersAreDeclaredOrAbsent(t *testing.T) {
 	with := statusRepo(t, withRecord(map[string]string{".facetrc.yaml": "schema_version: \"0.1\"\nrunners:\n  go:\n    command: go test ./...\n"}))
 	runStatus(t, bin, with, nil).want(t, "test.runners", stateOK, "1 runner")
 }
+
+func TestSetupStatusReportsCodexIntegration(t *testing.T) {
+	root := statusRepo(t, withRecord(map[string]string{
+		".claude/settings.json": `{"statusLine":{"type":"command","command":"facet-statusline"}}`,
+	}))
+	run := runStatus(t, facetBinary(t), root, nil, "--host", "codex")
+	run.want(t, "hooks.plugin", stateUnmeasured, "Codex")
+	run.want(t, "mcp", stateOK, "feature_find")
+	run.want(t, "lsp", stateNotApplicable, "no Codex LSP registration")
+	run.want(t, "statusline", stateUnmeasured, "Codex CLI")
+}
