@@ -35,17 +35,24 @@ func hookReadGate(ctx hookContext, in hookInput) {
 		if err != nil || len(raw) <= facet.ReadLargeRecordThreshold() {
 			return
 		}
-		id := reg.IDForPath(path)
+		// An extension file is read through its record, naming the suffix.
+		include := ""
+		idPath := path
+		if main, suffix, ok := facet.SplitExtensionPath(path); ok {
+			idPath = main
+			include = fmt.Sprintf(", include: [%q]", suffix)
+		}
+		id := reg.IDForPath(idPath)
 		ctx.deny("PreToolUse", fmt.Sprintf(`%s is %d bytes. Read only the part you need with the read_facet tool of the FACET registry server:
 
-  read_facet id: %q, sections: ["<name>", ...]
+  read_facet id: %q%s, sections: ["<name>", ...]
 
 Sections and their sizes:
 %s
 Call read_facet with no sections to see this list again. Read has no way to
 cut a record by section, but it can by lines: pass offset and limit and this
 gate steps aside. To read the whole file anyway, set FACET_SKIP_READ_GATE=1.`,
-			reg.Rel(path), len(raw), qualifiedID(reg, id), facet.FormatOutline(facet.SectionOutline(string(raw)))))
+			reg.Rel(path), len(raw), qualifiedID(reg, id), include, facet.FormatOutline(facet.SectionOutline(string(raw)))))
 		return
 	}
 }

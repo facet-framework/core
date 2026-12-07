@@ -64,32 +64,6 @@ verification:
         - a-hook-manager-owns-the-hooks
         - the-hook-is-written-where-hooks-are-read
         - remove-deletes-only-its-own-hook
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-    answer: |
-      The hook is written only into the directory the VCS names for hooks, never
-      over a hook somebody else wrote, and not at all beside a hook manager
-      (husky, lefthook, pre-commit), whose configuration gets a printed entry
-      instead. A hook that cannot find 'facet' fails the commit and says so,
-      because a hook that passes without its binary looks exactly like a clean
-      registry.
-  not_for:
-    question: "When is this the wrong tool for the job?"
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Committing with --no-verify and believing the hook still protected the
-      commit. It does not run; the CI check is the one that cannot be skipped.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      A terminal commit that stages a new lint error is refused with that error
-      in the output, and the same commit without it goes through.
 lineage:
   owner:
     team: facet-framework

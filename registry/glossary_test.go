@@ -199,6 +199,173 @@ func TestInflectionIsNotANearMiss(t *testing.T) {
 	}
 }
 
+// nearMissProbeGlossary defines terms in the languages the records are written
+// in, including loan words that pluralise by replacing the ending.
+const nearMissProbeGlossary = `schema_version: "0.1"
+terms:
+  - term: Record
+    definition: A unit of the registry.
+  - term: Policy
+    definition: A rule.
+  - term: Class
+    definition: A kind.
+  - term: Criterion
+    definition: A test of acceptance.
+  - term: Phenomenon
+    definition: An observable event.
+  - term: Analysis
+    definition: A close examination.
+  - term: bateau
+    definition: A boat.
+  - term: Consignee
+    definition: The receiving party.
+  - term: scenario
+    definition: An Italian scenario.
+`
+
+// nearMissWords lints a record whose prose uses word, with the given
+// lint.rules block (empty for none), and returns the near-miss findings.
+func nearMissWords(t *testing.T, word, rules string) []Finding {
+	t.Helper()
+	reg := glossaryProject(t, nearMissProbeGlossary, "The "+word+" are listed.",
+		"the booking is released", "Nothing.")
+	if rules != "" {
+		reg = withLintRules(t, reg, rules)
+	}
+	return findingsFor(lintNoSchema(t, reg), "glossary-near-miss")
+}
+
+// The built-in heuristic knows no language: a term plus up to three letters,
+// or a term whose last one or two letters are replaced by up to three.
+func TestInflectedFormsOfATermAreNotNearMisses(t *testing.T) {
+	for _, word := range []string{
+		"Records", "Policies", "Classes", "Criteria", "Phenomena", "Analyses",
+		"bateaux",
+	} {
+		if found := nearMissWords(t, word, ""); len(found) != 0 {
+			t.Errorf("expected %q to pass as an inflection, got %+v", word, found)
+		}
+	}
+}
+
+// What is neither a term plus a short ending nor a short replaced ending stays
+// reported, including doubled keystrokes. "Recorx" is the accepted trade-off:
+// a last-letter substitution reads as a replaced ending and is not reported.
+func TestMisspellingsOfATermStayNearMisses(t *testing.T) {
+	for _, word := range []string{
+		"Recrd", "Reord", "Polcy", "Classs", "Recordd",
+		"Consigneees", "Consigneee", "Criterionn",
+	} {
+		if found := nearMissWords(t, word, ""); len(found) != 1 {
+			t.Errorf("expected %q to stay a near miss, got %+v", word, found)
+		}
+	}
+	if found := nearMissWords(t, "Recorx", ""); len(found) != 0 {
+		t.Errorf("expected the accepted trade-off to hide %q, got %+v", "Recorx", found)
+	}
+}
+
+// Lower-case prose is full of words that merely share a term's letters. None
+// of them is a use of the term, and none is reported: a lower-case inflected
+// form is never judged. Only the plain lower-case term is a case variant.
+// "Record2" is not a plural either: digits are never an ending.
+func TestLowerCaseDerivedWordsAreNotNearMisses(t *testing.T) {
+	const glossary = `schema_version: "0.1"
+terms:
+  - {term: Record, definition: x}
+  - {term: Order, definition: x}
+  - {term: Class, definition: x}
+  - {term: Invoice, definition: x}
+  - {term: Policy, definition: x}
+  - {term: Criterion, definition: x}
+  - {term: Analysis, definition: x}
+`
+	for _, word := range []string{
+		"recorded", "recording", "recorder", "recover", "recount",
+		"ordered", "ordering", "classic", "classify", "invoiced", "police",
+		"policed",
+	} {
+		reg := glossaryProject(t, glossary, "The "+word+" are listed.", "the booking is released", "Nothing.")
+		if found := findingsFor(lintNoSchema(t, reg), "glossary-near-miss"); len(found) != 0 {
+			t.Errorf("expected %q to stay unreported, got %+v", word, found)
+		}
+	}
+	for _, word := range []string{"policy", "record"} {
+		reg := glossaryProject(t, glossary, "The "+word+" are listed.", "the booking is released", "Nothing.")
+		if found := findingsFor(lintNoSchema(t, reg), "glossary-near-miss"); len(found) != 1 {
+			t.Errorf("expected the plain lower-case term %q to stay a case variant, got %+v", word, found)
+		}
+	}
+	for _, word := range []string{"Record2", "Record_", "Analysis1"} {
+		reg := glossaryProject(t, glossary, "The "+word+" are listed.", "the booking is released", "Nothing.")
+		if found := findingsFor(lintNoSchema(t, reg), "glossary-near-miss"); len(found) != 1 {
+			t.Errorf("expected %q (a digit or underscore is no ending) to be reported, got %+v", word, found)
+		}
+	}
+}
+
+// The project's own rules recognise what the built-in rule cannot: here Italian
+// scenario to scenari, where the ending is cut short and a word is not
+// the term plus a suffix.
+func TestProjectInflectionRules(t *testing.T) {
+	const rule = "    glossary-near-miss: [warning, {inflections: [{term: io, word: i}]}]\n"
+	if found := nearMissWords(t, "scenari", ""); len(found) != 1 {
+		t.Fatalf("expected scenari reported without a rule, got %+v", found)
+	}
+	if found := nearMissWords(t, "scenari", rule); len(found) != 0 {
+		t.Fatalf("expected the rule to let scenari pass, got %+v", found)
+	}
+	// Rules add to the built-in heuristic.
+	if found := nearMissWords(t, "Records", rule); len(found) != 0 {
+		t.Fatalf("expected the built-in rule to stay on, got %+v", found)
+	}
+	// builtin_inflections: false switches it off, so only the rule applies.
+	off := "    glossary-near-miss: [warning, {builtin_inflections: false, inflections: [{term: io, word: i}]}]\n"
+	if found := nearMissWords(t, "Records", off); len(found) != 1 {
+		t.Fatalf("expected Records reported with the built-in rule off, got %+v", found)
+	}
+	if found := nearMissWords(t, "scenari", off); len(found) != 0 {
+		t.Fatalf("expected the rule alone to let scenari pass, got %+v", found)
+	}
+	// The French -x plural: an empty term appends the word.
+	french := "    glossary-near-miss: [warning, {builtin_inflections: false, inflections: [{term: \"\", word: x}]}]\n"
+	if found := nearMissWords(t, "bateaux", french); len(found) != 0 {
+		t.Fatalf("expected bateaux to pass, got %+v", found)
+	}
+}
+
+// A rule that cannot hold is a config error and is ignored as a whole, so the
+// check keeps its defaults.
+func TestBrokenInflectionOptionsAreAConfigError(t *testing.T) {
+	for _, tc := range []struct{ rules, says string }{
+		{"    glossary-near-miss: [warning, {builtin_inflections: nope}]\n", "builtin_inflections must be true or false"},
+		{"    glossary-near-miss: [warning, {inflections: o}]\n", "inflections must be a list"},
+		{"    glossary-near-miss: [warning, {inflections: [{term: o}]}]\n", "exactly the keys term and word"},
+		{"    glossary-near-miss: [warning, {inflections: [{term: o, word: i, extra: x}]}]\n", "exactly the keys term and word"},
+		{"    glossary-near-miss: [warning, {inflections: [{term: o, word: \"\"}]}]\n", "word must be non-empty"},
+		{"    glossary-near-miss: [warning, {inflections: [{term: o, word: o}]}]\n", "differ from term"},
+		{"    glossary-near-miss: [warning, {inflections: [{term: o, word: \"i1\"}]}]\n", "letters only"},
+		{"    glossary-near-miss: [warning, {unknown: 1}]\n", `unknown option "unknown"`},
+	} {
+		reg := withLintRules(t, glossaryProject(t, nearMissProbeGlossary, "The scenari are listed.",
+			"the booking is released", "Nothing."), tc.rules)
+		rep, err := LintAll(reg.Root, LintOptions{Skip: map[string]bool{"schema": true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var named bool
+		for _, f := range findingsFor(rep, "config") {
+			named = named || (f.Severity == SeverityError && strings.Contains(f.Message, tc.says))
+		}
+		if !named {
+			t.Errorf("%q: expected a config error saying %q, got %+v", tc.rules, tc.says, findingsFor(rep, "config"))
+		}
+		if found := findingsFor(rep, "glossary-near-miss"); len(found) != 1 {
+			t.Errorf("%q: expected the entry ignored and scenari reported, got %+v", tc.rules, found)
+		}
+	}
+}
+
 // An exact occurrence is what a consumer that links terms links. It is not a finding, and
 // reporting it would make using the glossary correctly look like a defect.
 func TestExactOccurrenceIsNotANearMiss(t *testing.T) {

@@ -349,9 +349,13 @@ func sizedRecord(t *testing.T, root, id string, scenarios int) string {
 	return path
 }
 
-// Saving a record reports sizing feedback immediately, before later records
-// can repeat the same granularity error.
-func TestSizingIsRaisedWhenTheRecordIsWritten(t *testing.T) {
+// Saving a record reports its hard errors only. A sizing question is a
+// warning, and warnings wait for 'facet lint --changed' at the end of the
+// work: on every save they cost context mid-task.
+//
+// Mutation: report warnings of the saved record again in hookValidateRecord.
+// The single-scenario sizing warning then appears on the save.
+func TestARecordSaveReportsNoWarnings(t *testing.T) {
 	root := adoptedRepo(t, "billing/invoice/list")
 	path := sizedRecord(t, root, "billing/invoice/list", 1)
 
@@ -366,19 +370,11 @@ func TestSizingIsRaisedWhenTheRecordIsWritten(t *testing.T) {
 		t.Fatal("want a context, got none")
 	}
 
-	out := captureHook(t, func() { hookPostToolUse(ctx, in) })
-	if !strings.Contains(out, "single contract scenario") {
-		t.Fatalf("want the sizing warning on the save, got %q", out)
+	if out := captureHook(t, func() { hookPostToolUse(ctx, in) }); out != "" {
+		t.Fatalf("want no output for a record whose only findings are warnings, got %q", out)
 	}
-	if !strings.Contains(out, "question, not a defect") {
-		t.Fatalf("want the warning framed as a question, got %q", out)
-	}
-
-	// Sizing feedback appears once per session per record, avoiding duplicate
-	// notices on successive saves.
-	again := captureHook(t, func() { hookPostToolUse(ctx, in) })
-	if strings.Contains(again, "single contract scenario") {
-		t.Fatalf("want the sizing warning only once per session, got it twice: %q", again)
+	if out, code := runFacet(t, root, nil, "lint"); !strings.Contains(out, "single contract scenario") {
+		t.Fatalf("premise: the record must carry the sizing warning, exit %d:\n%s", code, out)
 	}
 }
 
@@ -1172,4 +1168,49 @@ func TestRecordSaveDoesNotWalkTheHistory(t *testing.T) {
 	if n := count(); n != 0 {
 		t.Fatalf("a record save walked the whole history %d time(s)", n)
 	}
+}
+
+func TestStopListsOnlyCheckoutsWithNewNotices(t *testing.T) {
+	const id = "demo/thing/widget"
+	const session = "review-locations"
+	t.Setenv("CLAUDE_PLUGIN_DATA", t.TempDir())
+
+	clean := adoptedRepo(t, id)
+	first := adoptedRepo(t, id)
+	second := adoptedRepo(t, id)
+	for _, root := range []string{clean, first, second} {
+		for _, args := range [][]string{{"add", "."}, {"commit", "-m", "fixture"}} {
+			if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("commit fixture: %v %s", err, out)
+			}
+		}
+	}
+	rememberRoot(session, first)
+	rememberRoot(session, second)
+	ctx := newHookContext(clean)
+	in := hookInput{SessionID: session}
+	check := func(want string) {
+		t.Helper()
+		out := captureHook(t, func() { hookStop(ctx, in) })
+		var stop struct {
+			Decision string
+			Reason   string
+		}
+		if err := json.Unmarshal([]byte(out), &stop); err != nil || stop.Decision != "block" {
+			t.Fatalf("expected a Stop block, got %q (%v)", out, err)
+		}
+		_, locations, found := strings.Cut(stop.Reason, "\n\nFACET review locations:\n")
+		locations, _, _ = strings.Cut(locations, "\n\n")
+		if !found || locations != "- "+want {
+			t.Fatalf("expected only %q in review locations, got %q", want, locations)
+		}
+	}
+
+	const source = "// @facet: " + id + "\n// @facet-role: primary\npackage example\n"
+	write(t, filepath.Join(first, "src/widget.go"), source)
+	check(first)
+
+	in.StopHookActive = true
+	write(t, filepath.Join(second, "src/widget.go"), source)
+	check(second)
 }

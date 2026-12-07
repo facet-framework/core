@@ -121,7 +121,7 @@ func TestTheEmbeddedPayloadIsGeneratedFromTheCanonicalFiles(t *testing.T) {
 
 // The payload compared with its sources by an independent reading of the rule:
 // each file byte for byte, the lint suite and the dispatcher with exactly their
-// anchor lines gone, the workflow the published one.
+// anchor lines gone, the workflow its template.
 func TestThePayloadIsTheCanonicalFilesWithOnlyAnchorLinesRemoved(t *testing.T) {
 	root := moduleRoot(t)
 	read := func(rel string) []byte {
@@ -166,13 +166,22 @@ func TestThePayloadIsTheCanonicalFilesWithOnlyAnchorLinesRemoved(t *testing.T) {
 	if regexp.MustCompile(`(?m)^[ \t]*#[ \t]*@facet:`).Match(dispatcher) {
 		t.Error("the dispatcher copy still declares an anchor")
 	}
-	published := "facet-framework/core/.github/workflows/facet-lint.yml"
-	if _, err := os.Stat(filepath.Join(root, "facet-framework", "core")); err != nil {
-		published = ".github/workflows/facet-lint.yml"
-	}
 	workflow := payloadFile(t, ".github/workflows/facet-lint.yml")
-	if !bytes.Equal(workflow, read(published)) {
-		t.Errorf("the workflow is not the published one (%s)", published)
+	if !bytes.Equal(workflow, read("cli/scaffold/facet-lint.yml")) {
+		t.Error("the workflow differs from its source cli/scaffold/facet-lint.yml")
+	}
+	// The repository's own workflow is the project workflow plus one
+	// branches-ignore filter, which the project workflow must not carry.
+	branchFilter := regexp.MustCompile(`(?m)^    branches-ignore: \[develop\]\n`)
+	own := read(".github/workflows/facet-lint.yml")
+	if !branchFilter.Match(own) {
+		t.Error("the repository workflow lost its branch filter")
+	}
+	if !bytes.Equal(branchFilter.ReplaceAll(own, nil), workflow) {
+		t.Error("the repository workflow and the project workflow differ beyond the branch filter")
+	}
+	if bytes.Contains(workflow, []byte("branches-ignore")) {
+		t.Error("the project workflow skips pull requests by branch")
 	}
 	if regexp.MustCompile(`secrets\.|paths:|gh release download|self-hosted`).Match(workflow) {
 		t.Error("the workflow needs what a stranger's project does not have")
@@ -181,8 +190,8 @@ func TestThePayloadIsTheCanonicalFilesWithOnlyAnchorLinesRemoved(t *testing.T) {
 		t.Error("the workflow does not run the copied dispatcher")
 	}
 	// Every payload file is accounted for: schemas, lint scripts, the spec,
-	// the dispatcher, .facetignore and the workflow.
-	if got, want := len(payload(t)), seen+4; got != want {
+	// the dispatcher, .facetignore, .facetrc.yaml and the workflow.
+	if got, want := len(payload(t)), seen+5; got != want {
 		t.Errorf("the payload holds %d files, want %d", got, want)
 	}
 }
@@ -402,7 +411,9 @@ func TestATargetThatCannotBeWrittenIsRefusedBeforeAnyWrite(t *testing.T) {
 
 func TestAReleaseVersionIsPinnedInTheDispatcherAndNothingElseChanges(t *testing.T) {
 	dir := emptyProject(t)
-	run(t, Options{Root: dir, Version: "0.1.0-rc.7"})
+	// A version no release ships: the payload's own default must differ from
+	// it, or pinning would change no line and the check below would fail.
+	run(t, Options{Root: dir, Version: "9.9.9-rc.1"})
 	got, err := os.ReadFile(filepath.Join(dir, "tools", "facet-lint", "facet"))
 	if err != nil {
 		t.Fatal(err)
@@ -411,7 +422,7 @@ func TestAReleaseVersionIsPinnedInTheDispatcherAndNothingElseChanges(t *testing.
 	if !pinLine.Match(want) {
 		t.Fatal("fixture: the payload's dispatcher has no FACET_VERSION default line")
 	}
-	if !bytes.Contains(got, []byte(`FACET_VERSION="${FACET_VERSION:-0.1.0-rc.7}"`)) {
+	if !bytes.Contains(got, []byte(`FACET_VERSION="${FACET_VERSION:-9.9.9-rc.1}"`)) {
 		t.Fatal("the dispatcher does not pin the release version")
 	}
 	gotLines, wantLines := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
@@ -552,5 +563,27 @@ func TestTheBundleFormatRefusesWhatItCannotCarry(t *testing.T) {
 	files, err := parseBundle([]byte("comment\n-- a --\none\n-- b/c --\ntwo\nthree\n"))
 	if err != nil || len(files) != 2 || files[0].Path != "a" || string(files[0].Data) != "one\n" || files[1].Path != "b/c" || string(files[1].Data) != "two\nthree\n" {
 		t.Fatalf("parseBundle = %+v, %v", files, err)
+	}
+}
+
+func TestANewProjectGetsTheDefaultExtensionsAndForceKeepsAnExistingConfig(t *testing.T) {
+	dir := emptyProject(t)
+	run(t, Options{Root: dir})
+	data, err := os.ReadFile(filepath.Join(dir, ".facetrc.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"extensions:\n", "  media: [media, contract.scenarios.media]\n", "  knowledge: [knowledge]\n", "  provenance: [authorship, metadata]\n", "  defects: [defects]\n"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf(".facetrc.yaml lacks %q:\n%s", want, data)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, ".facetrc.yaml"), []byte(sentinel), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(t, Options{Root: dir, Force: true})
+	if data, _ := os.ReadFile(filepath.Join(dir, ".facetrc.yaml")); string(data) != sentinel {
+		t.Error("--force must never replace the project's own configuration")
 	}
 }

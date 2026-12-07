@@ -66,13 +66,27 @@ func (r Registry) TaxonomyPath() string {
 // LoadTaxonomy reads the deployment's product decomposition. A missing file is
 // not an error — it means the project has not declared one.
 func LoadTaxonomy(path string) (*Taxonomy, error) {
-	data, err := os.ReadFile(path)
+	return loadTaxonomyWith(path, os.ReadFile)
+}
+
+// ReadTaxonomy reads the registry's taxonomy through its directory handle when scoped.
+func (r Registry) ReadTaxonomy() (*Taxonomy, error) {
+	return loadTaxonomyWith(r.TaxonomyPath(), r.ReadFile)
+}
+
+func loadTaxonomyWith(path string, read func(string) ([]byte, error)) (*Taxonomy, error) {
+	data, err := read(path)
 	if os.IsNotExist(err) {
 		return &Taxonomy{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return parseTaxonomy(data)
+}
+
+// parseTaxonomy decodes taxonomy content already in memory.
+func parseTaxonomy(data []byte) (*Taxonomy, error) {
 	var t Taxonomy
 	if err := yaml.Unmarshal(data, &t); err != nil {
 		return nil, err

@@ -1,0 +1,38 @@
+schema_version: "0.1"
+extends: delivery/distribution/product-runtime
+knowledge:
+  prerequisite_knowledge:
+    question: "What must a user already know to use this?"
+    answer: |
+      A native product is executable code from its publisher and receives the
+      installing user's OS permissions. Protocol and checksum verification do
+      not provide a sandbox or establish that the publisher is trustworthy.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Browser plugins of other products are not covered by this protocol.
+      Native products require explicit installation; this protocol does not
+      automatically install a product when its placeholder command is used.
+  discoverability:
+    question: "Where does the user find this?"
+    answer: |
+      facet plugin product add <source> --grant-native, list, and remove <id>.
+      Products use FACET_PRODUCTS_DIR or the facet/products directory under
+      XDG_DATA_HOME (default ~/.local/share). Installed commands appear in help.
+  common_pitfalls:
+    question: "What do users commonly get wrong?"
+    answer: |
+      Installation does not execute a package to discover commands. HTTPS
+      sources need --sha256; GitHub release sources use the existing package
+      source verification. Replacing a selected version needs both --replace
+      and a new --grant-native. Core command names cannot be claimed by a product.
+      A corrupt product does not prevent Core commands from running; product list
+      reports its verification error. Uninstall may need retry after an active
+      Windows process releases its executable. Repository evidence is retained.
+      Private product downloads use GH_TOKEN, GITHUB_TOKEN or an existing gh login; the native package must name the current platform. Credentials are not forwarded to redirected asset hosts.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      Installation reports the product id, version and protocol; product list
+      shows verified metadata and the native execution grant. The declared
+      command is available on the next invocation with that product's version.

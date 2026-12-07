@@ -339,7 +339,9 @@ func (w *writer) file(rel string, data []byte, exec bool) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if exists && !w.force {
+	// The project configuration is the project's own: --force replaces the
+	// copies of FACET's files, never the settings a project chose.
+	if exists && (!w.force || rel == projectConfig) {
 		w.say("keep        %s (already present)", rel)
 		w.res.Kept++
 		return nil

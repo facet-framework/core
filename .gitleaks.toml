@@ -1,0 +1,11 @@
+# The default rules, plus one exception: the fixed opaque surface-reference
+# token the navigation and encoding tests use. It is a random test value,
+# not a credential, and is allowed only in Go test files.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixed fref_ surface-reference token in Go tests"
+condition = "AND"
+paths = ['''_test\.go$''']
+regexes = ['''^fref_3q2-7w8kQYKJc9tUEdXv7A$''']

@@ -1,0 +1,41 @@
+schema_version: "0.1"
+extends: delivery/distribution/setup-status
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      The Core CLI's ui row checks the version of Atlas pinned by that binary
+      and its local cache. An application with embedded reader assets reports
+      the state of those assets.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      Run 'facet setup status', optionally with --json, --evidence or --strict.
+    derive_from:
+      - anchors
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      Each check has a state, finding and evidence. Core reports a cached
+      Atlas download as ok and names its version and path.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a gate. It never fails a build on its own and writes nothing; the
+      lint and the commit gate are the enforcement. Not a proof that the
+      plugin's hooks fire: that is known to Claude Code only, so hooks.plugin
+      is always unmeasured here. Verify in the host that the configured hooks
+      receive real hook JSON.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Reading unmeasured as fine. It means nobody looked, and the finding says
+      why. The git filter row does not run the add-and-diff round trip; it
+      checks the install, the binary and the orphans.
+
+      In Core, a not-applicable ui row means the pinned Atlas download is
+      pending. Run facet ui to get the browser reader.
+
+      Core checks the scaffold against its declared specification compatibility,
+      independently of its product version. Use facet version --json to inspect
+      both. The first public specification edition is 0.1.0 and its record schema is 0.1; product versions are independent.

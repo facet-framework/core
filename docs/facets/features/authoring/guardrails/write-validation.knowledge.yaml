@@ -1,0 +1,30 @@
+schema_version: "0.1"
+extends: authoring/guardrails/write-validation
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      Save the YAML record or registry declaration in a declared FACET registry;
+      the post-tool write hook then runs the local validation automatically.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      It is not a replacement for facet lint when checking source flag
+      occurrences or lineage dependencies across the registry.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    derive_from:
+      - anchors
+    answer: |
+      Write or edit a YAML record or registry declaration; hookPostToolUse
+      routes the saved path to write-time validation.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Treating a save-time result as complete lint output misses source walks
+      and registry-wide lineage checks, which run only with facet lint.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      Writing an invalid record or local declaration produces its finding
+      immediately in the hook response, rather than on the pull request.

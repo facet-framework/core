@@ -24,3 +24,10 @@ sources:
   - scripts
   - skills
   - tools
+# Record extensions: each listed field lives in <id>.<suffix>.yaml next to
+# the main record <id>.yaml.
+extensions:
+  media: [media, contract.scenarios.media]
+  knowledge: [knowledge]
+  provenance: [authorship, metadata]
+  defects: [defects]

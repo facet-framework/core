@@ -1,0 +1,103 @@
+schema_version: "0.1"
+extends: registry/integrity/record-validation
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      A project that keeps FACET records. Nothing else: no yq, ajv, jq, Node or
+      Python, and no knowledge of the language the project is written in.
+
+      One distinction decides how to read the output: errors fail the run and
+      warnings never do. A successful run can still carry warnings, because an
+      unanswered Knowledge slot is work for a feature owner rather than a
+      broken build.
+
+      For 'facet mcp', a client that speaks MCP over stdio. The Claude Code
+      plugin wires that up itself.
+
+      This is the check every other one is measured against. A registry whose
+      records merely exist is a directory of files; a registry whose records are
+      held to their own schema on every commit is the only kind anyone trusts
+      enough to read instead of reading the code.
+
+      Two checks look past the record at the corpus and the code around it: a
+      data-entity field whose enum-shaped constraint carries a different value
+      set under the same name on another entity, and an active record whose
+      anchored implementation nothing outside the tests ever calls. Both are
+      warnings — the first because which value set is right belongs to the field
+      owner, the second because it is a text search, and a text search can
+      report an absence but never a certainty.
+
+      Warnings never fail a run. An empty Knowledge slot is work for an owner,
+      not a broken build, and a gate that fails on everything is one people
+      learn to pass with --no-verify. The handling of unanswered Knowledge
+      slots, owner-confirmed exceptions and the warning breakdown belongs to
+      registry/integrity/knowledge-gaps.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not for authoring records. It verifies; the /facet:authoring skill and
+      the record-writer subagent write.
+
+      Not a content check. It proves a record is well-formed and connected to
+      code, never that the contract describes what the code actually does. A
+      passing lint is not evidence that the documentation is true.
+
+      Registry inspection and validation tools do not author feature records.
+      Other advertised MCP tools, including glossary, product and plugin tools,
+      can have their own write operations; inspect their individual contracts rather
+      than treating the whole MCP server as read-only.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      Installed with the FACET Claude Code plugin, which puts 'facet' on PATH.
+      Subcommands: 'facet lint', 'facet docs check', 'facet docs record',
+      'facet mcp'. The plugin's hooks call 'facet hook <event>' internally.
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Treating a green run as "the documentation is correct". It means the
+      registry is structurally sound and every claim is connected to code —
+      not that any claim is true.
+
+      Reading a record that is still anchored as one that lost nothing.
+      orphan-records only fails a record with no anchor left; the
+      lost-anchors warning (registry/history/reference-changes) is the one
+      that names an implementation removed while another survives.
+
+      Narrowing FACET_SOURCE_DIRS locally for speed without setting the same
+      value in CI. The two then scan different trees and disagree about which
+      records are orphaned, and the local run is the one that looks fine. This
+      is what .facetrc.yaml exists to end: put the layout in the repository and
+      both runs read the same file.
+
+      Reaching for a second registry when the answer is variants. A rewrite, a
+      native app, or any second implementation of the same product belongs in
+      one registry with per-variant lifecycles — splitting it in two makes
+      "which features has the rewrite not reached yet" unanswerable, which is
+      usually the only question anyone had.
+
+      Deleting a record or an '@facet:' tag to clear an error. Both errors mean
+      something is missing; removing the evidence hides the gap instead of
+      closing it.
+
+      Assuming a vendored copy of the shell scripts behaves like the current
+      binary. A project that copied them long ago is running older rules.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      'facet lint' ends with the record and anchor counts and "0 error(s)".
+
+      The same command produces the same output locally and in CI, on every
+      platform, with no toolchain installed.
+
+      'facet mcp' answers a tools/list request with its advertised registry
+      tools and lists feature records as readable resources. The tool catalog
+      can also include installed-product, source-view and plugin capabilities;
+      tools/list describes the tools available in that invocation.
+
+      In a monorepo, 'facet registries' prints one row per feature and one
+      column per registry, so what one product has and another has not is
+      readable without opening a record.

@@ -130,6 +130,84 @@ case "$out" in
 *) fail "a missing tool under strict deps" "expected the flag to be named, got: $out" ;;
 esac
 
+# 3b. A clean run is quiet: ajv's strictTypes notes about the schema's own
+# structure are not findings, and the real result must not drown in them.
+make_repo
+out=$(run_suite)
+if printf '%s\n' "$out" | grep -q 'strict mode'; then
+  fail "ajv noise" "the run printed ajv strict-mode notes: $(printf '%s\n' "$out" | grep -c 'strict mode') line(s)"
+elif [ "$(printf '%s' "$out" | wc -c | tr -d ' ')" -gt 2000 ]; then
+  fail "ajv noise" "a one-record run printed $(printf '%s' "$out" | wc -c) bytes"
+else
+  pass "a clean run prints no ajv strict-mode notes"
+fi
+
+# 3c. Without awk the anchor scan loses its gitignore, .facetignore and
+# registries handling. That must be a failure, never a silent PASS.
+NO_AWK_PATH="$WORK/without-awk"
+mkdir -p "$NO_AWK_PATH"
+for utility in sh dirname cat find sort wc tr sed head grep mktemp rm git; do
+  ln -s "$(command -v "$utility")" "$NO_AWK_PATH/$utility" || exit 1
+done
+if PATH="$NO_AWK_PATH" sh -c 'command -v awk >/dev/null 2>&1'; then
+  fail "fixture" "awk remains available in the isolated PATH"
+else
+  make_repo
+  out=$( (cd "$WORK/repo" && PATH="$NO_AWK_PATH" sh "$SCRIPT_DIR/run-all.sh" "$WORK/repo" 2>&1))
+  code=$?
+  case "$out" in
+  *"'awk' is not installed"*)
+    if [ "$code" -eq 0 ]; then
+      fail "a missing awk" "it named the missing tool and still exited 0"
+    elif printf '%s\n' "$out" | grep -q '^PASS'; then
+      fail "a missing awk" "an anchor check still printed PASS: $out"
+    else
+      pass "a missing awk fails the anchor checks instead of passing them"
+    fi
+    ;;
+  *) fail "a missing awk" "the missing tool was not named: $out" ;;
+  esac
+fi
+
+# 3d. An unknown owner (team: null) is schema-valid for the shell suite too;
+# a missing team key is still refused.
+make_repo
+sed -i.bak 's/    team: tasks/    team: null/' "$WORK/repo/docs/facets/features/tasks/create/quick-add.yaml"
+rm -f "$WORK/repo/docs/facets/features/tasks/create/quick-add.yaml.bak"
+out=$(run_suite)
+code=$?
+if [ "$code" -ne 0 ] || ! grep -q 'team: null' "$WORK/repo/docs/facets/features/tasks/create/quick-add.yaml"; then
+  fail "an unknown owner" "team: null was refused or the fixture is wrong: $out"
+else
+  pass "an unknown owner (team: null) passes the shell suite"
+fi
+sed -i.bak '/    team: null/d' "$WORK/repo/docs/facets/features/tasks/create/quick-add.yaml"
+rm -f "$WORK/repo/docs/facets/features/tasks/create/quick-add.yaml.bak"
+out=$(run_suite)
+if [ $? -eq 0 ]; then
+  fail "a missing team" "an owner without a team key passed: $out"
+else
+  pass "an owner without a team key still fails the shell suite"
+fi
+
+# 3c2. The same for the schema check of a project that declares registries.
+if ! PATH="$NO_AWK_PATH" sh -c 'command -v awk >/dev/null 2>&1'; then
+  make_repo
+  printf 'registries:\n  main:\n    records: docs/facets\n' >"$WORK/repo/.facetrc.yaml"
+  out=$( (cd "$WORK/repo" && PATH="$NO_AWK_PATH" sh "$SCRIPT_DIR/validate-schemas.sh" "$WORK/repo" 2>&1))
+  code=$?
+  case "$out" in
+  *"'awk' is not installed"*)
+    if [ "$code" -eq 0 ]; then
+      fail "a missing awk with registries" "it named the missing tool and still exited 0"
+    else
+      pass "a missing awk fails the schema check of a project with registries"
+    fi
+    ;;
+  *) fail "a missing awk with registries" "the missing tool was not named: $out" ;;
+  esac
+fi
+
 # 4. A record that does not match its schema fails the suite.
 make_repo
 printf 'schema_version: "0.1"\nid: broken\n' \

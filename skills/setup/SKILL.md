@@ -18,11 +18,10 @@ as `$facet:<name>` and use the host's question tool or a direct question when
 `AskUserQuestion` is unavailable. Existing user authorization applies; do not
 ask again for work already requested.
 
-Claude-specific LSP registration, status-line configuration and role model/tool
-frontmatter do not configure Codex. Report those steps as not applicable in
-Codex. Verify Codex skills and registry MCP in the target project, and ask the
-user to review hook trust in `/hooks`; installation alone is not proof that
-hooks run. Do not write Claude settings as a substitute for a Codex setup.
+In Codex, add `--host codex` to every `facet setup status` invocation.
+LSP registration applies to Claude Code. Verify Codex skills and registry MCP
+in the target project, and ask the user to review hook trust in `/hooks`.
+Use `$facet:statusline` for the optional Codex CLI footer.
 
 ## Five rules for the whole run
 
@@ -92,7 +91,8 @@ link, say that step 6b can then only work inside Claude.
 ## Step 2 — Scaffold
 
 Follow `/facet:init` steps 1–2 (`facet-init -n`, show it, then `facet-init`;
-`facet init -n` and `facet init` from the Core binary write the same tree).
+`facet-init` runs `facet init` of the Core binary, so both write the same
+tree, `.facetrc.yaml` included).
 When `/facet:init` is called from here, it skips its own pointer back to this
 skill.
 
@@ -121,12 +121,13 @@ is a valid outcome and is reported as such.
 
 ## Step 5 — Agent layer
 
-The plugin already ships the hooks, the `registry` MCP server and the
-language server. This step makes them visible and proves they answer.
+The plugin ships shared hooks and the `registry` MCP server. Claude Code
+also registers the language server.
 
-`facet setup status` proves `mcp` and `lsp` itself. It cannot see whether
-Claude Code runs the plugin's hooks, so its `hooks.plugin` row is always
-`unmeasured` — the proof for the hooks is yours, with real hook JSON on
+`facet setup status` exercises the MCP server in-process. The default
+Claude Code report also exercises the language server in-process. It cannot see whether
+the host runs the plugin's hooks, so its `hooks.plugin` row stays
+`unmeasured`. Exercise the hook entry points with hook JSON on
 stdin against a **throwaway registry**, never the project:
 
 ```sh
@@ -146,7 +147,7 @@ it with `--no-verify`. Then, each with its own payload:
 | Commit gate | stage `src/g.ts`, payload `{"tool_name":"Bash","tool_input":{"command":"git commit -m x"},"cwd":"$T"}` → `facet hook pre-tool-use` | `"permissionDecision":"deny"` |
 
 Delete `$T` afterwards. These four prove the binary answers the events;
-that Claude Code actually delivers them is shown by this session itself —
+that the host actually delivers them is shown by this session itself —
 if records were checked as you wrote them during this run, say so; if not,
 the hooks row stays *unverified*.
 
@@ -156,12 +157,12 @@ the hooks row stays *unverified*.
   rules, and `FACET_SKIP_DRIFT_NOTICE=1` for a single session. The gate refuses a commit
   that switches itself off, so this is a decision for the person running
   the session, committed from their terminal or with
-  `FACET_SKIP_COMMIT_GATE=1` in the environment Claude was started with —
+  `FACET_SKIP_COMMIT_GATE=1` in the environment the host was started with —
   never something you do. The switch applies only to a plain `git commit`
   in that repository. Ask whether anyone wants a gate off and name the
   cost; do not suggest it.
-- **Status line** → `/facet:statusline`, with its rule: compose with an
-  existing line, never replace it.
+- **Status line** → `$facet:statusline` in Codex or `/facet:statusline` in
+  Claude Code. Preserve the user's existing choice unless they ask to change it.
 
 ## Step 6 — Git
 
@@ -193,7 +194,9 @@ step 3; that it runs on the forge is visible after a push, and say so.
 ## Step 7 — Content
 
 **7a New:** `/facet:authoring` for one existing feature, so it starts
-`active`. No bulk generation.
+`active`. No bulk generation. If no evidence names the owner, the record gets
+`lineage.owner.team: null`, and setup still ends with `facet lint` at exit 0
+(one `owner-unknown` warning). Never invent a team to silence it.
 
 **7b Back-fill:** records for code that already exists, written with the
 skills this plugin ships. Clarify items 1 and 2 below first (where the notes
@@ -203,7 +206,11 @@ of the run live, and the languages), then work area by area:
   the code, and the user confirms them before any record is written.
 - `/facet:authoring` writes one record per capability's features, from what
   the code and its tests show; a behaviour no test covers gets a scenario
-  and no `verification` entry, never an invented one.
+  and no `verification` entry, never an invented one. Mark each scenario
+  derived solely from static code inspection with `source: code-review`.
+  `facet sources --source code-review` then lists what the owner has to
+  confirm. An owner no evidence names is written `team: null` (never an
+  invented team); lint then only warns `owner-unknown`.
 - `/facet:anchoring` places the `@facet:` anchors, and a record turns
   `active` only once its anchor is in the source.
 - `facet lint` after each area; `/facet:drift-auditor` reviews the area
@@ -214,7 +221,9 @@ are and propose an order (most-changed code first).
 
 *Optional accelerator.* If your plugin installation contains the
 `facet-adopt` workflow (`workflows/adopt.js` under the plugin root; check,
-do not assume), it can run the same back-fill in bulk. Use it only after the
+do not assume), it can run the same back-fill in bulk; check that its records
+mark code-derived scenarios `source: code-review`.
+Use it only after the
 pre-clarification below, every item recorded; without it, items 3 and 4 and
 the rest of this step do not apply:
 

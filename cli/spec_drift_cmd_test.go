@@ -229,7 +229,7 @@ func TestSpecDriftStopHookReportsCachedMoveOnce(t *testing.T) {
 	var notice struct{ Decision, Reason string }
 	if err := json.Unmarshal(out, &notice); err != nil || notice.Decision != "block" ||
 		!strings.Contains(notice.Reason, "spec-moved product:"+capCase) ||
-		!strings.HasSuffix(notice.Reason, spec.ChangedSpecAdvice) {
+		!strings.HasSuffix(notice.Reason, spec.ChangedSpecAdvice+"\n\nFACET review locations:\n- "+p.root) {
 		t.Fatalf("unexpected Stop notice: %v, %s", err, out)
 	}
 	if again := runSpecHook(t, p, "stop", payload); len(again) != 0 {
@@ -402,7 +402,7 @@ func TestSpecDriftStopHookReportsUnpinnedCaseOnce(t *testing.T) {
 	var notice struct{ Decision, Reason string }
 	if err := json.Unmarshal(out, &notice); err != nil || notice.Decision != "block" ||
 		!strings.Contains(notice.Reason, "unpinned product:"+unknownCase+" [exact]") ||
-		!strings.HasSuffix(notice.Reason, spec.ChangedSpecAdvice) {
+		!strings.HasSuffix(notice.Reason, spec.ChangedSpecAdvice+"\n\nFACET review locations:\n- "+p.root) {
 		t.Fatalf("unexpected Stop notice: %v, %s", err, out)
 	}
 	if again := runSpecHook(t, p, "stop", payload); len(again) != 0 {

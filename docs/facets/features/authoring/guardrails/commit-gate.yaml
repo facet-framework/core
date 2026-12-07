@@ -255,28 +255,6 @@ verification:
     - id: registry/config_test.go
       proves:
         - the-gate-switch-is-read-from-head-only
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-  not_for:
-    question: "When is this the wrong tool for the job?"
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Believing the commit gate protects the repository. It blocks your commits
-      in your session and nobody else's.
-
-      Adding FACET_SKIP_COMMIT_GATE=1 to a shell profile after one urgent
-      commit, and never noticing the gate is off from then on.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      A staged commit adding new lint errors is refused, and the refusal lists
-      those errors. Existing identical HEAD errors do not block it.
 lineage:
   owner:
     team: facet-framework

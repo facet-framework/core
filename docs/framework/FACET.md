@@ -265,6 +265,57 @@ scenarios:
 
 **Nothing checks this obligation**, for §3.2.3's reason: telling a joined pair from a single qualified condition requires reading the sentence, and a heuristic over the word "and" would fire on `a record with a code and a name` and stay silent on a `Then` whose halves are joined by a comma or a semicolon. It belongs to review.
 
+**Scenario source.** A scenario MAY declare `source`, which records how its
+statement entered the record. It has two values, and an absent field means
+nobody recorded how the statement was derived:
+
+| Value | The statement came from | What a passing test then shows |
+| --- | --- | --- |
+| `code-review` | static inspection of the source code alone | that the code does what the code does |
+| `owner` | the feature's owner, who stated it or confirmed it as intended | that the code does what was intended |
+
+The field exists because of a failure that no other check in this
+specification can see. When the same agent writes the code, the scenario and
+the test, all three carry the same misunderstanding, and every check passes:
+the scenario matches the code because it was read from the code, and the test
+passes because it was written against both. A green `verification` entry on a
+`code-review` scenario is therefore evidence that the behaviour is stable, not
+that it is wanted. Only a statement whose source is outside the code can make a
+test say anything about intent.
+
+**Authorship.** An agent that derives a scenario from the code alone SHOULD
+write `source: code-review`; a back-fill over existing code is the common case.
+An agent MUST NOT write `source: owner` for a statement it inferred, and MUST
+NOT keep it on a statement it changed: `owner` is written only for wording the
+owner stated or confirmed in the change that writes it. Unlike
+`not_applicable.confirmed_by` (§3.6), `owner` names nobody: the record does
+not say who confirmed the statement, so the claim is neither verified nor
+attributable within the record, and nothing stops an agent from writing it.
+Only the history and the review of the change that wrote it attribute it; a
+reviewer of that change checks every scenario it marks `owner`. When an owner
+confirms a `code-review` scenario as intended, its source becomes `owner`;
+when they reject it, the scenario becomes a `deviation` (§3.2.2), so the
+behaviour the code has stays documented. **A scenario MUST NOT declare both
+`source: owner` and a `deviation`**, and the schema refuses the pair: one says
+the owner wants the behaviour, the other that nobody does. A rejected scenario
+keeps its `code-review` source or none. Confirming a scenario confirms the
+behaviour the code has; an owner who wants different behaviour has rejected
+it, and rewording the statement to that behaviour would write an intent into
+the record of what the product does today, which §3.2.2 forbids. Verification and review decisions are
+recorded separately, in `verification` and in `deviation.confirmed_by`.
+
+`facet sources` lists every scenario by source, with the tests that name it,
+so the `code-review` scenarios an owner still has to confirm can be found
+without reading every record. Nothing fails a run: an unconfirmed scenario is
+an open question, not a defect.
+
+A feature record MAY declare one top-level `media` path for its default
+image or video. Each scenario MAY declare one `media` path of its own. Both fields
+reference PNG, JPEG, GIF, WebP, MP4, or WebM files by paths relative to
+`record_media.directory` in the project's `.facetrc.yaml`. The directory is
+relative to the project root. Media provides visual context for readers.
+Verification results use the entries specified in §3.4.
+
 **Layer 2 — Pre-state (machine):** An enumerated, unambiguous specification of the scenario's inputs and preconditions. Written for agent consumption and automated verification.
 
 ```yaml
@@ -564,7 +615,6 @@ matches the pin and that the pinned case completed against the runner's step
 definitions. An empty step definition can pass. Review must establish whether
 the definitions check what their steps promise.
 
-
 A feature MAY declare `lineage.specified_by` as a list of
 `<source>:<spec-id>` file references. These references establish provenance.
 Lint MUST resolve them under the same source restrictions and report a missing
@@ -661,12 +711,6 @@ verification:
 
 A contract scenario with no linked verification is a linter warning. A verification that references a nonexistent test is a linter error.
 
-**Lineage references are checked.** An id in `lineage.depends_on` or
-`lineage.depended_on_by` that no record in the project has is a linter error, in
-the same sense that an anchor naming no record is one. The reference is judged
-against the whole project rather than one registry: it carries no registry
-prefix, and in a monorepo the products depend on each other on purpose.
-
 **Authorship:** Mixed. Often agent-assisted — agents are good at matching test names to contract scenarios.
 
 ### 3.5 Observation
@@ -731,7 +775,6 @@ observability:
 ### 3.6 Knowledge
 
 > Intent, Contract, Anchor, Verification, and Observation collectively cover system behavior, but none captures what a _user_ needs to know to use the feature successfully. Without that, the public knowledge base is rebuilt from scratch by a separate team months after release, drifts on every change, and routinely contradicts the source of truth. Knowledge brings the user-facing layer into the same record.
-
 
 **Captures:** The questions a user-facing knowledge base must answer for this feature, plus the non-derivable facts that only the feature owner can supply. Designed so that a knowledge-generator pipeline (see §8.5) can render help-center articles, FAQs, and onboarding material without hand-authoring derived prose.
 
@@ -837,11 +880,6 @@ lineage:
   depends_on:
     - checkout/cart/line-item-subtotal
     - catalog/promotion/promo-campaign-lookup
-  depended_on_by:
-    - checkout/summary/cart-summary-display
-  related_policies:
-    - policy/finance/revenue-recognition-v2
-    - policy/legal/promo-disclosure
   related_assumptions:
     - assumption/pricing/discount-codes-do-not-stack
   related_data_entities:
@@ -851,6 +889,27 @@ lineage:
 ```
 
 Direct history is stored in version control; the Lineage facet records pointers and semantic relationships.
+
+`lineage.owner.team` names the owning team. When no evidence names one, an author writes `team: null` and keeps the `owner` and `team` keys: the schema accepts it, the gap stays visible in the record, and the linter reports it as the `owner-unknown` warning until someone who knows fills it in. An author MUST NOT invent a team name to satisfy the field. This applies to feature records; the `owner.team` of a policy record stays a required string.
+
+The linter reports unresolved IDs in `lineage.depends_on`,
+`lineage.depended_on_by`, `lineage.superseded_by`,
+`lineage.related_assumptions`, `lineage.related_policies`,
+`referenced_by` on assumptions, and `scope.governs_features` on policies.
+References resolve across the project's registries. Declare each relationship
+once:
+
+| Relationship | Field to author |
+| --- | --- |
+| Feature depends on another feature | `lineage.depends_on` on the dependent feature |
+| Policy governs a feature | `scope.governs_features` on the policy |
+| Feature relies on an assumption | `lineage.related_assumptions` on the feature |
+| Policy relies on an assumption | `referenced_by` on the assumption |
+
+Readers can derive the opposite direction from these declarations. Existing
+`lineage.depended_on_by`, `lineage.related_policies`, and feature IDs in
+assumption `referenced_by` remain valid. To convert a record, move each
+existing relationship to its field in the table before deleting the old entry.
 
 **Authorship:** Mostly agent-maintained from graph traversal; human-reviewed on structural changes.
 
@@ -936,9 +995,12 @@ satisfy its own check and the lint would never fire.
 
 A record MAY declare `defects`, the ledger of bugfix commits that have landed
 in the feature's anchored code — one entry per commit, naming the commit hash,
-the date, and which anchored files it touched. It answers the question a
-reader asks before deciding where a rewrite, an extra test, or a second
-reviewer is worth paying for: which features break, and how often.
+the date, and which anchored files it touched. Like any optional field, it
+lives in the main record unless the project's `extensions` configuration
+(§5.4.10) places it in an extension, typically `<stem>.defects.yaml`. It
+answers the question a reader asks before deciding where a rewrite, an extra
+test, or a second reviewer is worth paying for: which features break, and how
+often.
 
 **Retrospective and tool-written, unlike `observation`.** The two face
 opposite directions in time and are produced by different hands.
@@ -979,7 +1041,8 @@ Tooling that backfills `defects` from git history MUST attribute a commit
 to a feature only through files the commit touched that carry that feature's
 anchor, and MUST record `recorded_by: git-history` so a reader auditing a
 hotspot can weigh a heuristic attribution differently from one a human wrote
-down.
+down. It MUST write the block to the file the project's `extensions`
+configuration names for `defects`.
 
 ---
 
@@ -1432,6 +1495,66 @@ For projects with specification sources, the native SessionStart hook refreshes
 the cache within a shared ten-second budget. Stop compares the cached snapshots
 offline and reports new `spec-moved`, `orphaned`, `unclaimed` and `unpinned`
 addresses once per session. The reporting rule in §3.2.5 applies.
+
+#### 5.4.10 Record extensions
+
+A record MAY be split into its **main record** `<id>.yaml` and **extensions**
+`<stem>.<suffix>.yaml` in the same directory, where `<stem>` is the main
+record's file name without `.yaml`. The project's `.facetrc.yaml` decides which
+fields live in which extension; the schema does not.
+
+```yaml
+extensions:
+  media: [media, contract.scenarios.media]
+  knowledge: [knowledge]
+  provenance: [authorship, metadata]
+  defects: [defects]
+```
+
+- Each key is an extension suffix and MUST match `^[a-z][a-z0-9-]*$`.
+- Each value lists field paths in one of two forms: a top-level record
+  property (`knowledge`), or `contract.scenarios.<property>` for that
+  property of every scenario.
+- A path MUST name a property the record schema defines. A property the
+  record schema requires (`schema_version`, `id`, `intent`, `contract`,
+  `lineage`, and a scenario's `id` and `statement`) MUST NOT be listed: it
+  always stays in the main record.
+- A field lives in exactly one place. A path MUST NOT appear in two
+  extensions, and a configured field MUST NOT appear in the main record.
+- Without `extensions`, every field stays in the main record.
+- A registry entry MAY declare its own `extensions`. It replaces the
+  project-level section for that registry; the two are never merged.
+
+An extension file holds `schema_version`, `extends` (equal to the main
+record's `id`) and only the fields its configuration assigns to it.
+Per-scenario fields sit under `contract.scenarios`, matched to the main
+record's scenarios by `id`; each entry carries `id` plus the configured fields.
+
+```yaml
+# checkout/discount/apply.media.yaml
+schema_version: "0.1"
+extends: checkout/discount/apply
+media: overview.webp
+contract:
+  scenarios:
+    - id: discount-cap-applied
+      media: cap.mp4
+```
+
+A file whose stem contains a dot is never a record. Tooling MUST treat the
+**full record**, the main record merged with all its extensions, as the
+record for every rule of this specification: schema validation, lint,
+generation and measurement. Lint MUST report as errors a configured field
+found in the main record (naming the file it belongs in), a field an
+extension holds that its configuration does not assign to it, an undeclared
+suffix, an extension without a main record, an `extends` that does not match,
+an extension scenario id the main record does not have, and an invalid
+`extensions` section.
+
+Read tools for agents (§6) MUST return the main record alone by default and
+add extensions only when the caller names their suffixes; there is no
+wildcard, and an undeclared suffix is an error. A tool that writes a field
+MUST write it to the file the configuration names.
 
 ## 6. The Agent Interface
 
@@ -2038,7 +2161,6 @@ lineage:
     individual: author-one
   created_at: 2024-09-02
   depends_on: [checkout/cart/line-item-subtotal]
-  related_policies: [policy/finance/revenue-recognition-v2]
   related_assumptions: [assumption/pricing/discount-codes-do-not-stack]
 authorship:
   intent:
@@ -2103,8 +2225,6 @@ risk_if_false: |
   Several features assume single-code semantics; changing the
   assumption requires coordinated redesign of the promo engine
   and revenue recognition pipeline.
-referenced_by:
-  - checkout/pricing/discount-code-redemption
 ```
 
 ### A.4 Data entity record

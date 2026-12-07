@@ -1,0 +1,18 @@
+schema_version: "0.1"
+extends: registry/history/spec-drift
+knowledge:
+  prerequisite_knowledge:
+    question: "What configuration and snapshot does the comparison use?"
+    answer: Declare specification sources in .facetrc.yaml and pin scenarios in docs/facets/spec-lock.yaml.
+  not_for:
+    question: "When should I use another workflow?"
+    answer: Apply an agreed requirement through its work item. Use lint to compare a record with its pin.
+  discoverability:
+    question: "How do I run the comparison?"
+    answer: Run facet spec drift from the project root. Pass source IDs to limit the comparison.
+  common_pitfalls:
+    question: "When can the branch snapshot be stale?"
+    answer: Cached mode reads the last successful fetch and can lag behind follow.
+  success_signal:
+    question: "What does a completed comparison report?"
+    answer: "Each finding names its state, source or address, and any affected records. An unmeasured source has no comparison result."

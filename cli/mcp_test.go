@@ -184,7 +184,7 @@ func TestFeatureGetRecordMarshalsToAnEmptyObjectNotNull(t *testing.T) {
 	write(t, filepath.Join(root, "docs/facets/features/auth/login/password.yaml"), "")
 	set := facet.OpenSet(root)
 
-	out, err := featureGet(set, getInput{ID: "auth/login/password"})
+	out, err := featureGet(set, getInput{ID: "auth/login/password", Full: true})
 	if err != nil {
 		t.Fatal(err)
 	}

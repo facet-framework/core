@@ -29,7 +29,7 @@ connects it to the source that implements it with `@facet:` comments. The
 `facet` command checks both directions: every active record has code, and
 every comment has a record.
 
-Version **0.1.0-rc.6**, specification edition **0.1.0**.
+Version **0.1.0-rc.7**, specification edition **0.1.0**.
 This is a release candidate; commands, flags, Go APIs, MCP tools and schemas
 may still change before 0.1.0.
 
@@ -38,7 +38,7 @@ may still change before 0.1.0.
 In the root of your project:
 
 ```sh
-npx facet-framework@0.1.0-rc.6 init
+npx facet-framework@0.1.0-rc.7 init
 ```
 
 `init` writes the record layout, schemas, specification, lint tools and a CI
@@ -52,7 +52,7 @@ that implements it with a `@facet: <domain>/<capability>/<feature>` comment. The
 Then check it:
 
 ```sh
-npx facet-framework@0.1.0-rc.6 lint
+npx facet-framework@0.1.0-rc.7 lint
 ```
 
 ## Install
@@ -62,7 +62,7 @@ release candidates are published under the npm tag `latest`. Pin an exact
 version for reproducible installs:
 
 ```sh
-npm install --save-dev facet-framework@0.1.0-rc.6
+npm install --save-dev facet-framework@0.1.0-rc.7
 npx facet lint
 ```
 
@@ -71,7 +71,7 @@ npx facet lint
 per platform (`facet_<version>_<os>_<arch>`) and a `checksums.txt`:
 
 ```sh
-version=0.1.0-rc.6
+version=0.1.0-rc.7
 archive="facet_${version}_linux_amd64.tar.gz"
 base="https://github.com/facet-framework/core/releases/download/v${version}"
 curl -fsSLO "$base/$archive"
@@ -85,7 +85,7 @@ tar -xzf "$archive" facet
 
 | Command | Purpose |
 | --- | --- |
-| `facet init` | Set up FACET in a project. |
+| `facet init` | Set up FACET in a project; `--schemas` refreshes only its schema copies. |
 | `facet lint` | Check records against their schema and the source they anchor. |
 | `facet drift` | Report anchored source that changed without its record. |
 | `facet test` | Run the test commands a project declares. |
@@ -95,6 +95,37 @@ tar -xzf "$archive" facet
 | `facet setup` | Report and complete a project's FACET setup. |
 
 `facet --help` lists every command.
+
+## Core updates
+
+Run `facet update` to check GitHub for a newer FACET Core release. It shows
+the release and how to install it for your installation type. Stable builds
+follow stable releases. Release candidates can also see newer release
+candidates. In Codex use `$facet:update`, and in Claude Code use
+`/facet:update`.
+
+To enable periodic checks, add this to the project's `.facetrc.yaml`:
+
+```yaml
+updates:
+  check: true
+  interval: 24h
+```
+
+Automatic checks are off by default. When enabled, the default interval is
+24 hours. An interactive command such as `facet ui` checks at most once per
+interval, using the user cache shared across invocations. An available update
+is printed on stderr. A failed check also consumes the interval and the
+command continues. Automatic checks skip CI, noninteractive and JSON
+invocations, development builds, and projects with an exact `requires.core`
+pin. Use `facet ui --no-update-check` to skip both update checks during
+reader launch. Set `FACET_NO_UPDATE_CHECK=1` to skip automatic Core checks
+for a process.
+
+For npm installations, use the project's package manager to install the
+version after confirming it is present in the registry. GitHub release
+availability and npm package availability can differ. The notification and
+manual check leave the executable and package lockfiles intact.
 
 ## Browser reader
 

@@ -1,0 +1,336 @@
+# Generated from a FACET registry maintained outside this repository.
+# Propose changes through an issue or pull request; they are carried over at the next release.
+schema_version: "0.1"
+id: registry/layout/surface-references
+lifecycle: active
+intent:
+  summary: |
+    Reads 'data-facet-ref' attributes in markup as anchors of kind surface: a
+    UI element names the feature, and optionally the scenarios, it presents,
+    readably or through an opaque token that a private registry mapping
+    resolves. Lint checks both forms against the records and
+    test claims, and the corpus lists the source reference with file and line.
+    Surface references do not count as implementation anchors.
+contract:
+  scenarios:
+    - id: static-values-are-read-in-jsx-html-and-vue
+      statement: |
+        Given an element whose data-facet-ref value is static — double-,
+        single- or unquoted in HTML or a Vue template, with the name in any
+        case, or a quoted or template literal without interpolation in braces
+        in JSX
+        When the source is scanned
+        Then the value is split into registry prefix, feature id and scenario
+        ids by the grammar [registry:]feature-id[#scenario-id[,scenario-id…]],
+        with the line the attribute name starts on, even when its value is
+        written on the next line
+    - id: static-opaque-tokens-are-kept-without-targets
+      statement: |
+        Given markup whose data-facet-ref value is a canonical opaque token
+        When FACET scans the file
+        Then the scan returns the token with its source location
+        And the scan omits the resolved record and scenarios
+    - id: opaque-targets-use-an-available-private-mapping
+      statement: |
+        Given a source file that contains a well-formed opaque token
+        When facet lint checks the source
+        Then it reports syntax-only validation if the private mapping is absent
+        And it checks existence and test claims when the mapping is available
+        And it reads the mapping strictly — exactly the lower-case keys version,
+        the integer 1, and refs, each once, no repeated token or scenario, no
+        byte order mark — and reports any other file as a surface-refs error
+    - id: a-mapped-token-follows-the-readable-checks
+      statement: |
+        Given a private mapping that resolves an opaque token to scenarios no
+        test claims through proves
+        When 'facet lint' runs
+        Then surface-refs-tested reports the file, line, token and scenario as
+        for a readable reference, and lint.rules sets its severity the same way
+    - id: an-unavailable-mapping-is-its-own-check
+      statement: |
+        Given opaque tokens in source and no private mapping in the registry
+        When 'facet lint' runs
+        Then surface-refs-mapping reports one info finding that only the token
+        format was checked, and the run does not fail
+        And lint.rules can raise it to warning or error or turn it off, --skip
+        hides it, and turning surface-refs off leaves it alone
+      post_state:
+        surface_refs_mapping_default: info
+    - id: opaque-targets-can-be-resolved-locally
+      statement: |
+        Given a canonical opaque token and a private registry mapping
+        When Core resolves the token for local navigation
+        Then it returns the mapped feature and scenarios
+        And the original source scan keeps only the opaque token, and the
+        corpus and snapshot do not list the mapping file
+        And with an unreadable mapping the editor and anchor_list leave the
+        token unresolved, and anchor_list notes the unreadable mapping
+    - id: expressions-are-left-alone
+      statement: |
+        Given a data-facet-ref written as an expression — a JSX expression or
+        template literal with interpolation, a Vue or Angular binding, a quoted
+        value with template interpolation, a CSS attribute selector, or an
+        attribute inside an HTML or JSX comment
+        When the source is scanned
+        Then no reference is read from it and lint reports nothing, because
+        the value is only known at render time and a guess would be a false
+        finding
+      post_state:
+        surfaces_found: 0
+    - id: attribute-like-text-outside-opening-tags-is-skipped
+      statement: |
+        Given markup with data-facet-ref syntax in visible text, a quoted value
+        of another attribute, or the body of a script element
+        When FACET scans the file
+        Then those strings produce no surface references
+    - id: jsx-elements-in-expressions-are-scanned
+      statement: |
+        Given JSX or TSX source with a static reference on an element inside a JavaScript expression
+        And the source contains an attribute-like string, a JavaScript comment or a regular expression
+        When FACET scans the file or resolves a reference in the editor
+        Then the static reference on the element resolves
+        And strings, comments and regular expressions do not create or hide other references
+    - id: markup-without-anchors-is-still-read
+      statement: |
+        Given a markup or script file carrying a data-facet-ref attribute and
+        no @facet: tag
+        When the source is scanned
+        Then the reference is found with its line as excerpt; the file opts
+        out only through the same ignore marker anchors use, and prose files
+        and files of other languages carry none
+    - id: a-wrong-reference-is-an-error-with-file-and-line
+      statement: |
+        Given a static reference in markup whose value breaks the grammar, or
+        any reference naming an undeclared registry, a feature without a
+        record, or a scenario its record does not declare
+        When 'facet lint' runs
+        Then the surface-refs check reports an error with the file and line of
+        the attribute, once per project, and the run fails; a value breaking
+        the grammar in a script file is only a warning, since it may be a
+        string a test asserts on
+    - id: a-reference-needs-a-test-that-claims-its-scenario
+      statement: |
+        Given a static reference naming scenarios its record declares, or the
+        feature alone
+        When 'facet lint' runs
+        Then every named scenario has to be claimed through proves by a test in
+        the record's verification.unit_tests[] or verification.e2e_tests[], and
+        a feature-only reference needs at least one claimed scenario; otherwise
+        surface-refs-tested reports an error with the file and line of the attribute,
+        the feature and the unsupported scenario, and removing a proves later
+        turns a clean reference into that error. A record that is neither
+        active nor planned only gets its retirement warning
+    - id: the-tested-half-is-configured-apart-from-the-grammar-half
+      statement: |
+        Given lint.rules in .facetrc.yaml that sets surface-refs-tested to
+        warning or off while leaving surface-refs alone, or the other way round
+        When 'facet lint' runs
+        Then the unclaimed-scenario findings follow their own setting and the
+        grammar, registry, feature and scenario findings follow theirs, and
+        --skip of one does not hide the other
+      post_state:
+        surface_refs_tested_default: error
+    - id: a-correct-reference-is-no-finding
+      statement: |
+        Given a static reference naming a feature and scenarios its record
+        declares
+        When 'facet lint' runs
+        Then surface-refs reports nothing about it
+    - id: a-feature-level-reference-warns-on-an-active-record
+      statement: |
+        Given a reference without '#scenario' to an active feature
+        When 'facet lint' runs
+        Then surface-refs warns and names the record's scenarios, and the run
+        does not fail; on a planned record it stays silent
+    - id: a-retired-or-repeated-target-warns
+      statement: |
+        Given a reference to a record that is neither active nor planned, or
+        one naming the same scenario twice
+        When 'facet lint' runs
+        Then surface-refs warns, because an overlay would present a feature
+        that is going away, or count one scenario twice
+    - id: a-surface-is-not-an-anchor
+      statement: |
+        Given an active record referenced only by data-facet-ref, or anchored
+        without a primary tag
+        When 'facet lint' runs
+        Then orphan-records and anchor-roles report it as they would without
+        the reference, and the anchor count does not include surfaces, because
+        an element showing a feature does not say where the feature is built
+    - id: a-replaced-feature-on-screen-is-a-leftover
+      statement: |
+        Given a superseded record whose active successor exists, still named by
+        a data-facet-ref
+        When 'facet lint' runs
+        Then superseded-by lists the file with the attribute among the places
+        still holding the old feature, as it does for anchored code
+    - id: the-corpus-carries-surfaces-apart-from-anchors
+      statement: |
+        Given markup with data-facet-ref attributes
+        When the corpus or a snapshot is built
+        Then scan.surfaces lists each one with path, line, feature, scenarios
+        and the attribute line as excerpt, sorted by path and line, and
+        scan.anchors is unchanged; --no-excerpts drops the line
+    - id: anchor-list-names-where-a-feature-is-shown
+      statement: |
+        Given a feature implemented in one file and presented in markup
+        When the anchor_list MCP tool is asked for it
+        Then the comment anchors stay under anchors and each surface is listed
+        under surfaces with path, line and scenarios
+    - id: hover-and-definition-follow-a-surface
+      statement: |
+        Given the cursor on a data-facet-ref value in an editor
+        When the language server answers hover or go-to-definition
+        Then it answers for the referenced feature as for an @facet: tag, and
+        references and rename do not start from it, since they rewrite tags
+        only
+verification:
+  unit_tests:
+    - id: "registry/surface_map_test.go::TestOpaqueSurfaceTokenCanonicalEncoding"
+      proves:
+        - static-opaque-tokens-are-kept-without-targets
+    - id: "registry/surface_map_test.go::TestOpaqueSurfaceLintReportsMappingAvailability"
+      proves:
+        - opaque-targets-use-an-available-private-mapping
+    - id: "registry/surface_map_test.go::TestOpaqueSurfaceTargetsNeedAClaimingTestAndFollowRules"
+      proves:
+        - a-mapped-token-follows-the-readable-checks
+    - id: "registry/surface_map_test.go::TestOpaqueSurfaceMappingFindingFollowsRules"
+      proves:
+        - an-unavailable-mapping-is-its-own-check
+    - id: "cli/surface_refs_test.go::TestOpaqueSurfaceNavigationAndSnapshot"
+      proves:
+        - opaque-targets-can-be-resolved-locally
+    - id: "registry/surface_map_test.go::TestSurfaceMapDecodingIsStrict"
+      proves:
+        - opaque-targets-use-an-available-private-mapping
+    - id: "cli/surface_refs_test.go::TestAnchorListNotesAnInvalidSurfaceMapping"
+      proves:
+        - opaque-targets-can-be-resolved-locally
+    - id: "registry/surface_map_test.go::TestOpaqueSurfaceLocalLookupKeepsOriginalScanOpaque"
+      proves:
+        - opaque-targets-can-be-resolved-locally
+    - id: "registry/surface_test.go::TestScanSurfaceContentDistinguishesJSXFromJavaScript"
+      proves:
+        - jsx-elements-in-expressions-are-scanned
+    - id: "registry/surface_test.go::TestScanSurfaceContentRequiresAnOpeningTag"
+      proves:
+        - static-values-are-read-in-jsx-html-and-vue
+        - attribute-like-text-outside-opening-tags-is-skipped
+    - id: "registry/surface_test.go::TestScanSurfaceContentReadsJSXHTMLAndVue"
+      proves:
+        - static-values-are-read-in-jsx-html-and-vue
+    - id: "registry/surface_test.go::TestScanSurfaceContentSkipsExpressions"
+      proves:
+        - expressions-are-left-alone
+    - id: "registry/surface_test.go::TestScanSurfaceContentKeepsMalformedStaticValues"
+      proves:
+        - a-wrong-reference-is-an-error-with-file-and-line
+    - id: "registry/surface_test.go::TestScanSurfaceContentHonoursProseAndOptOut"
+      proves:
+        - markup-without-anchors-is-still-read
+    - id: "registry/surface_test.go::TestScanSurfaceContentReadsUnquotedUpperCaseAndTemplateLiteral"
+      proves:
+        - static-values-are-read-in-jsx-html-and-vue
+    - id: "registry/surface_test.go::TestScanSurfaceContentSkipsCSSSelectors"
+      proves:
+        - expressions-are-left-alone
+    - id: "registry/surface_test.go::TestScanSurfaceContentSkipsComments"
+      proves:
+        - expressions-are-left-alone
+    - id: "registry/surface_test.go::TestScanSurfaceContentReadsMarkupAndScriptsOnly"
+      proves:
+        - markup-without-anchors-is-still-read
+    - id: "registry/surface_test.go::TestScanSurfaceContentCarriesExcerpt"
+      proves:
+        - markup-without-anchors-is-still-read
+    - id: "registry/surface_test.go::TestSurfaceRefsMalformedSeverityFollowsFileKind"
+      proves:
+        - a-wrong-reference-is-an-error-with-file-and-line
+    - id: "registry/surface_test.go::TestSurfaceRefsWarnsOnRetiredTarget"
+      proves:
+        - a-retired-or-repeated-target-warns
+    - id: "registry/surface_test.go::TestSurfaceRefsWarnsOnRepeatedScenario"
+      proves:
+        - a-retired-or-repeated-target-warns
+    - id: "registry/surface_test.go::TestSurfaceRefsInSourceViewNamePortableReference"
+      proves:
+        - a-wrong-reference-is-an-error-with-file-and-line
+    - id: "registry/surface_test.go::TestScanSurfacesFindsMarkupWithoutAnchors"
+      proves:
+        - markup-without-anchors-is-still-read
+        - a-surface-is-not-an-anchor
+    - id: "registry/surface_test.go::TestSurfaceRefsReportsUnknownFeatureAndScenarioWithLine"
+      proves:
+        - a-wrong-reference-is-an-error-with-file-and-line
+    - id: "registry/surface_test.go::TestSurfaceRefsReportsMalformedAndUndeclaredRegistry"
+      proves:
+        - a-wrong-reference-is-an-error-with-file-and-line
+    - id: "registry/surface_test.go::TestSurfaceRefsCleanForDeclaredScenarios"
+      proves:
+        - a-correct-reference-is-no-finding
+    - id: "registry/surface_test.go::TestSurfaceRefsRequireAClaimedScenario"
+      proves:
+        - a-reference-needs-a-test-that-claims-its-scenario
+    - id: "registry/surface_test.go::TestSurfaceRefsAcceptAnE2EClaim"
+      proves:
+        - a-reference-needs-a-test-that-claims-its-scenario
+    - id: "registry/surface_test.go::TestSurfaceRefsFeatureOnlyNeedsAClaimedScenario"
+      proves:
+        - a-reference-needs-a-test-that-claims-its-scenario
+    - id: "registry/surface_test.go::TestSurfaceRefsFailOnceProvesIsRemoved"
+      proves:
+        - a-reference-needs-a-test-that-claims-its-scenario
+    - id: "registry/lint_rules_test.go::TestSurfaceRefsTestedFollowsRuleSeverity"
+      proves:
+        - the-tested-half-is-configured-apart-from-the-grammar-half
+    - id: "registry/lint_rules_test.go::TestSurfaceRefsAndTestedAreSeparateChecks"
+      proves:
+        - the-tested-half-is-configured-apart-from-the-grammar-half
+    - id: "registry/surface_test.go::TestSurfaceRefsWarnsWithoutScenarioOnActiveRecordOnly"
+      proves:
+        - a-feature-level-reference-warns-on-an-active-record
+    - id: "registry/surface_test.go::TestSurfaceDoesNotCountAsAnchor"
+      proves:
+        - a-surface-is-not-an-anchor
+    - id: "registry/surface_test.go::TestSurfaceCountsForSupersededBy"
+      proves:
+        - a-replaced-feature-on-screen-is-a-leftover
+    - id: "registry/surface_test.go::TestSurfaceIDAtCoversTheAttribute"
+      proves:
+        - hover-and-definition-follow-a-surface
+    - id: "cli/surface_refs_test.go::TestLSPUsesMarkupContextForSurfaces"
+      proves:
+        - hover-and-definition-follow-a-surface
+    - id: "cli/surface_refs_test.go::TestLSPResolvesSurfaceForHoverAndDefinitionOnly"
+      proves:
+        - hover-and-definition-follow-a-surface
+    - id: "cli/surface_refs_test.go::TestAnchorListIncludesSurfaces"
+      proves:
+        - anchor-list-names-where-a-feature-is-shown
+  e2e_tests:
+    - id: "cli/surface_refs_test.go::TestLintReportsSurfaceRefsWithFileAndLine"
+      proves:
+        - a-wrong-reference-is-an-error-with-file-and-line
+        - a-correct-reference-is-no-finding
+        - expressions-are-left-alone
+    - id: "cli/surface_refs_test.go::TestLintFailsOnSurfaceWithoutTestClaim"
+      proves:
+        - a-reference-needs-a-test-that-claims-its-scenario
+    - id: "cli/lint_rules_test.go::TestLintRulesSetSurfaceRefsTestedSeverity"
+      proves:
+        - the-tested-half-is-configured-apart-from-the-grammar-half
+    - id: "cli/surface_refs_test.go::TestSnapshotCarriesSurfaces"
+      proves:
+        - the-corpus-carries-surfaces-apart-from-anchors
+    - id: "cli/surface_refs_test.go::TestSurfacesAcrossRegistries"
+      proves:
+        - a-wrong-reference-is-an-error-with-file-and-line
+        - the-corpus-carries-surfaces-apart-from-anchors
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-11-30"
+  depends_on:
+    - registry/layout/source-scanning
+    - delivery/distribution/registry-snapshot

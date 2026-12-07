@@ -134,3 +134,25 @@ func TestAtlasLaunchUsesTheSelectedProjectsCorePin(t *testing.T) {
 		})
 	}
 }
+
+func TestAtlasGlobalLaunchIgnoresWorkingDirectoryPin(t *testing.T) {
+	skipOnWindows(t)
+	const version = "0.1.0-rc.3"
+	t.Setenv("FACET_PRODUCTS_DIR", t.TempDir())
+	argsFile := filepath.Join(t.TempDir(), "args")
+	t.Setenv("ATLAS_TEST_ARGS", argsFile)
+	seedAtlasCache(t, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$ATLAS_TEST_ARGS\"\n")
+	t.Chdir(pinnedProject(t, version))
+
+	cmd := NewCommand(Options{Version: version})
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"ui", "--no-update-check", "--global", "--no-open"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(argsFile)
+	if err != nil || string(got) != "ui\n--global\n--no-open\n" {
+		t.Fatalf("Atlas argv: %q, %v", got, err)
+	}
+}

@@ -127,7 +127,7 @@ func TestDriftHumanReadableOutput(t *testing.T) {
 	if !strings.Contains(out, "tasks/create/quick-add") || !strings.Contains(out, "src/quick_add.ts") {
 		t.Errorf("human output should name the drifted feature and file, got %q", out)
 	}
-	if !strings.Contains(out, "1 drifted anchor") {
+	if !strings.Contains(out, "1 open drifted anchor") {
 		t.Errorf("want a summary count, got %q", out)
 	}
 }
@@ -238,5 +238,87 @@ registries:
 	}
 	if len(report.Drift) != 0 {
 		t.Errorf("the id is global — a record that followed in another registry counts as followed, got %+v", report.Drift)
+	}
+}
+
+// commitDriftEdits commits the given files as a second commit, so a baseline
+// of HEAD~1 stands for "the branch point".
+func commitDriftEdits(t *testing.T, root string, edits map[string]string) {
+	t.Helper()
+	for name, body := range edits {
+		write(t, filepath.Join(root, filepath.FromSlash(name)), body)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "second version"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v (%s)", args, err, out)
+		}
+	}
+}
+
+func baselineDriftFixture(t *testing.T) string {
+	t.Helper()
+	return driftFixture(t, map[string]string{
+		"docs/facets/features/tasks/create/quick-add.yaml": driftFixtureRecord,
+		"src/quick_add.ts": "// @facet: tasks/create/quick-add\nexport function quickAdd() {}\n",
+	}, nil)
+}
+
+// A record edited in the branch is reported as followed, not as open, and the
+// summary says clean: the state an agent working against a branch baseline
+// can actually reach.
+func TestDriftAgainstABaselineSeparatesFollowedFromOpen(t *testing.T) {
+	root := baselineDriftFixture(t)
+	commitDriftEdits(t, root, map[string]string{
+		"src/quick_add.ts": "// @facet: tasks/create/quick-add\nexport function quickAdd(input string) {}\n",
+		"docs/facets/features/tasks/create/quick-add.yaml": driftFixtureRecord + "intent:\n  summary: Now takes a line of input.\n",
+	})
+
+	out := runDrift(t, "--root", root, "--baseline", "HEAD~1")
+	if !strings.Contains(out, "followed: tasks/create/quick-add") {
+		t.Errorf("the updated record must be listed as followed, got %q", out)
+	}
+	if strings.Contains(out, "drift: tasks/create/quick-add") {
+		t.Errorf("a followed record must not be listed as open drift, got %q", out)
+	}
+	if !strings.Contains(out, "0 open drifted anchor(s), 1 followed") || !strings.Contains(out, "Clean: no drift is open") {
+		t.Errorf("the summary must say nothing is open, got %q", out)
+	}
+
+	var report facet.DriftReport
+	if err := json.Unmarshal([]byte(runDrift(t, "--json", "--root", root, "--baseline", "HEAD~1")), &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Drift) != 1 || !report.Drift[0].RecordChanged {
+		t.Errorf("JSON must carry recordChanged on the followed entry, got %+v", report.Drift)
+	}
+}
+
+func TestDriftAgainstABaselineStillReportsARecordNobodyEdited(t *testing.T) {
+	root := baselineDriftFixture(t)
+	commitDriftEdits(t, root, map[string]string{
+		"src/quick_add.ts": "// @facet: tasks/create/quick-add\nexport function quickAdd(input string) {}\n",
+	})
+
+	out := runDrift(t, "--root", root, "--baseline", "HEAD~1")
+	if !strings.Contains(out, "drift: tasks/create/quick-add") || strings.Contains(out, "followed:") {
+		t.Errorf("an unedited record is open drift, got %q", out)
+	}
+	if !strings.Contains(out, "1 open drifted anchor(s), 0 followed") || strings.Contains(out, "Clean:") {
+		t.Errorf("the summary must count it as open and not say clean, got %q", out)
+	}
+}
+
+// An edit of an extension file alone is not the record following: agents read
+// extensions only on request, so the contract file must change.
+func TestDriftAgainstABaselineDoesNotCountAnExtensionOnlyEdit(t *testing.T) {
+	root := baselineDriftFixture(t)
+	commitDriftEdits(t, root, map[string]string{
+		"src/quick_add.ts": "// @facet: tasks/create/quick-add\nexport function quickAdd(input string) {}\n",
+		"docs/facets/features/tasks/create/quick-add.knowledge.yaml": "schema_version: \"0.1\"\nextends: tasks/create/quick-add\nknowledge: {}\n",
+	})
+
+	out := runDrift(t, "--root", root, "--baseline", "HEAD~1")
+	if !strings.Contains(out, "drift: tasks/create/quick-add") || strings.Contains(out, "followed:") {
+		t.Errorf("an extension-only edit must leave the entry open, got %q", out)
 	}
 }

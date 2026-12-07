@@ -111,33 +111,6 @@ verification:
         - a-failing-check-does-not-hide-the-ones-after-it
         - explicit-ignore-keeps-consumer-anchors-separate
         - a-registries-block-has-every-records-directory-checked
-knowledge:
-  not_for:
-    question: "When is this the wrong tool for the job?"
-    answer: |
-      Not the lint. `facet lint` runs some thirty checks; this runs three, and
-      a project with the binary should use the binary.
-
-      Not a content check. It mirrors the schema and the two anchor checks and
-      has never mirrored a check that reads what a record says — a second
-      implementation of a judgement is a second judgement.
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Reading a green run as a validated registry. Without `ajv` it validated
-      nothing, and said so once, in a line that scrolls past above the summary
-      that says everything passed. Run it with `FACET_STRICT_DEPS=1` when the
-      answer has to be trusted.
-
-      Expecting the count of "Checking:" lines to be stable. It is one per
-      record, so it grows with the registry — what matters is whether it is
-      zero.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      The run names each record it checked and ends with the passing summary;
-      under `FACET_STRICT_DEPS=1` it either does that or says which tool is
-      missing.
 lineage:
   owner:
     team: facet-framework

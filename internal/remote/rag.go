@@ -161,10 +161,11 @@ func (r *Retrieval) search(ctx context.Context, snapshot string, in Input) (Sear
 }
 
 // decodeStore validates all allocation lengths before delegating vector validation.
-// It reads the existing FACETVEC v1 format without exposing its path-based reader.
+// It reads the current FACETVEC format (rag.FormatVersion) without exposing its
+// path-based reader.
 func decodeStore(data []byte) (*rag.Store, error) {
 	invalid := errors.New("invalid bounded RAG index")
-	if len(data) < 20 || string(data[:8]) != "FACETVEC" || binary.LittleEndian.Uint32(data[8:12]) != 1 {
+	if len(data) < 20 || string(data[:8]) != "FACETVEC" || binary.LittleEndian.Uint32(data[8:12]) != rag.FormatVersion {
 		return nil, invalid
 	}
 	headSize, metaSize := int64(binary.LittleEndian.Uint32(data[12:16])), int64(binary.LittleEndian.Uint32(data[16:20]))

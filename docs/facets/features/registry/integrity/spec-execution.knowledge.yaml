@@ -1,0 +1,18 @@
+schema_version: "0.1"
+extends: registry/integrity/spec-execution
+knowledge:
+  prerequisite_knowledge:
+    question: "What needs to be configured to execute a pinned case?"
+    answer: The record needs a matching specified_by pin. The source needs a cucumber-json runner whose command accepts the temporary feature paths through shell positional arguments.
+  not_for:
+    question: "What remains to be reviewed after a pass?"
+    answer: Review whether each step definition checks what the step promises. Empty step definitions can pass.
+  discoverability:
+    question: "Where does the result appear?"
+    answer: Run facet test for text output or facet test --json for the scenarios on each feature result.
+  common_pitfalls:
+    question: "Why might the pinned case remain unmeasured?"
+    answer: "Check that the source selects a runner, Git can obtain the pinned commit, and the runner creates a fresh cucumber-json report."
+  success_signal:
+    question: "What shows that a pinned case supplied evidence?"
+    answer: The feature report shows passed beside the record scenario and the spec address.

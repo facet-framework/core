@@ -1,0 +1,20 @@
+schema_version: "0.1"
+extends: registry/integrity/runner-test-discovery
+knowledge:
+  not_for:
+    question: "What does this command not measure?"
+    answer: |
+      Test results, feature status and case coverage: executing the runner
+      commands and parsing their reports is registry/integrity/runner-test-execution.
+      A selected runner does not establish verification absence from other runners.
+  common_pitfalls:
+    question: "What must list emit?"
+    answer: |
+      Existing regular test files, one per line or as declared JSON paths/file objects. Relative paths are relative
+      to the runner cwd. Package directories from go list are not test files.
+      Never add proves just to silence drift without reading the test body.
+  discoverability:
+    question: "Where does the user enter this flow?"
+    answer: facet test --check or facet test --list
+    derive_from:
+      - anchors

@@ -470,12 +470,47 @@ func (s *lspServer) idAt(uri string, pos position) (string, bool) {
 	return lines[pos.Line][loc[2]:loc[3]], true
 }
 
+// readableIDAt is idAt, extended to a data-facet-ref attribute: it names a
+// feature the way a tag does, so hover and go-to-definition answer for it.
+// References and rename stay on idAt, because they find and rewrite tags only
+// and would otherwise act on a surface they cannot follow.
+func (s *lspServer) readableIDAt(uri string, pos position) (string, bool) {
+	if id, ok := s.idAt(uri, pos); ok {
+		return id, true
+	}
+	text, ok := s.doc(uri)
+	if !ok {
+		return "", false
+	}
+	id, ok := facet.SurfaceIDInDocument(uriToPath(uri), text, pos.Line, pos.Character)
+	if !ok || !facet.IsSurfaceToken(id) {
+		return id, ok
+	}
+
+	// A token is only navigable with an unambiguous, locally available mapping.
+	var qualified string
+	for _, reg := range s.set {
+		mapping, err := reg.LoadSurfaceMap()
+		if err != nil {
+			continue
+		}
+		if target, found := mapping[id]; found {
+			if qualified != "" {
+				return "", false
+			}
+			target.Registry = reg.Name
+			qualified = target.Qualified()
+		}
+	}
+	return qualified, qualified != ""
+}
+
 func (s *lspServer) hover(raw json.RawMessage) any {
 	var p positionParams
 	if json.Unmarshal(raw, &p) != nil {
 		return nil
 	}
-	id, ok := s.idAt(p.TextDocument.URI, p.Position)
+	id, ok := s.readableIDAt(p.TextDocument.URI, p.Position)
 	if !ok {
 		return nil
 	}
@@ -494,7 +529,9 @@ func (s *lspServer) hover(raw json.RawMessage) any {
 	_, bare := facet.SplitID(id)
 	var b strings.Builder
 	for i, reg := range owners {
-		rec, err := facet.LoadRecord(reg.PathForID(bare), "features")
+		// The full record: hover reports knowledge gaps, and knowledge may
+		// live in an extension.
+		rec, err := reg.LoadRecord(reg.PathForID(bare), "features")
 		if err != nil {
 			continue
 		}
@@ -529,7 +566,7 @@ func (s *lspServer) definition(raw json.RawMessage) any {
 	if json.Unmarshal(raw, &p) != nil {
 		return nil
 	}
-	id, ok := s.idAt(p.TextDocument.URI, p.Position)
+	id, ok := s.readableIDAt(p.TextDocument.URI, p.Position)
 	if !ok {
 		return nil
 	}

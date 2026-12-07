@@ -1,0 +1,87 @@
+schema_version: "0.1"
+extends: delivery/distribution/binary-resolution
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      Nothing, in the ordinary case: a public release on a machine with curl or
+      wget needs no configuration at all.
+
+      To install from a fork, that a fork is a separate repository with its own
+      releases and its own checksums, and that FACET_REPO adds a source while
+      FACET_REPOS replaces the list.
+
+      For a private repository, that a token is needed, and that GitHub's
+      browser download URL will not serve a private asset no matter what header
+      accompanies it.
+
+      On Windows without Go, that the release is a zip and the shell needs
+      something that can open one; Git Bash alone cannot.
+
+      The base target in the Core version declaration and the dispatcher's release
+      pin serve different purposes. The base target determines the dev, rc and
+      stable version line; a public export pins bin/facet to the resolved Core
+      release version, which can include an rc suffix. The packaged-release
+      dispatcher check runs with FACET_VERSION unset and verifies that the
+      built-in default requests that release's archive; it does not require an
+      rc pin to equal the unsuffixed base target.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a package manager. It resolves one version into a cache and has
+      no opinion about upgrades, no lockfile, and no uninstall.
+
+      Not a way to run an unreleased build implicitly. Point FACET_BINARY at
+      it, or set FACET_DEV_BUILD=1 in a source checkout with Go.
+
+      Not a trust boundary for a fork you do not control. Checksums prove the
+      archive matches what that release published, which is a different claim
+      from the code being sound.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      Nowhere explicitly: any `facet` command runs through the dispatcher, and
+      the first one on a new machine is what acquires the binary. It becomes
+      visible only when it cannot, at which point it names every source it
+      tried and what would let it try harder.
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Expecting a source checkout with Go to build itself. It does not any
+      more; FACET_DEV_BUILD=1 asks for that explicitly. FACET_RELEASE_TAG
+      overrides the download tag (v<version>) without changing the requested
+      binary version; a build published under any other tag needs it set
+      explicitly, nothing guesses it.
+
+      Expecting an installed FACET 1.x binary to keep working through the
+      dispatcher. A 1.x binary is a previous product line; on PATH it
+      is passed over and the old bin/<version> cache is never read.
+
+      Expecting FACET_REPO to be exclusive. It is additive on purpose; use
+      FACET_REPOS for a closed list.
+
+      Setting a token and assuming the browser URL will start working for a
+      private release. It will not; only the releases API serves those.
+
+      Forking, cutting no release, and pointing FACET_REPO at the fork, then
+      reading the upstream download that follows as the fork having been
+      ignored.
+
+      Expecting a fork's archive to validate against upstream's checksums. A
+      fork builds its own bytes; they are compared against its own list.
+
+      On Windows, reading "could not obtain the facet binary" as a credentials
+      problem. It usually is not: the archive there is a zip, and Git Bash
+      ships no unzip. The message names the archive it looked for and says so
+      when the unpacker is what is missing.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      A `facet` command simply runs, and the next one starts instantly because
+      the install is cached for that version and source.
+
+      When it does not work, the error names each source that was tried, so the
+      difference between "no release there" and "no credentials for it" is
+      visible without guessing.

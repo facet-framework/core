@@ -3,7 +3,10 @@ package schema
 
 import "embed"
 
-// Files contains the spec frontmatter, lock, and record schemas.
+// Files contains every schema this build ships: the spec frontmatter, lock and
+// record schemas, and the project-level documents' schemas. It is the same set
+// 'facet init' copies into a project, so a project's copies can be compared
+// with it.
 //
-//go:embed spec.schema.json facet.schema.json spec-lock.schema.json
+//go:embed *.json
 var Files embed.FS

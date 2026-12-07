@@ -18,6 +18,7 @@ func newLintCmd() *cobra.Command {
 	var today string
 	var registry string
 	var staged bool
+	var changed bool
 
 	cmd := &cobra.Command{
 		Use:   "lint",
@@ -25,6 +26,13 @@ func newLintCmd() *cobra.Command {
 		Long: `Runs the registry's integrity checks:
 
   schema          every record satisfies its JSON Schema
+  schema-copies   (warning) each schema file in the project's schema directory
+                  that this facet also ships has the shipped content; refresh
+                  the copies with 'facet init --schemas'. Files this facet
+                  does not ship are left alone, and a missing copy is not
+                  reported
+  record-extensions  extension files and the extensions configuration are
+                  consistent with their records
   orphan-ids      every @facet: tag resolves to a record
   orphan-records  every active record is anchored in source — per variant when
                   the project declares one, where only code exclusive to a
@@ -64,7 +72,9 @@ func newLintCmd() *cobra.Command {
   sizing          (warning) an active record with a single contract scenario,
                   or with more than twelve — gate 3 of the sizing test
                   (FACET 2.1.1), the one an author most often gets wrong in
-                  the same direction for a whole repository
+                  the same direction for a whole repository. The ceiling
+                  of twelve is the max_scenarios option of lint.rules.sizing
+                  in .facetrc.yaml: sizing: [warning, {max_scenarios: 30}]
   registry-refs   every registry-qualified @facet: tag names a declared registry
   flags           every declared feature-flag key still exists in source
   id-path         every record's id matches its file path
@@ -83,8 +93,9 @@ func newLintCmd() *cobra.Command {
                   observation.alerts[].runbook name a repository-relative
                   path that exists in the checkout; http(s):// values are
                   never fetched, so a linked URL is not checked
-  dependencies    every lineage.depends_on, depended_on_by, and superseded_by
-                  reference names a record the project has
+  dependencies    lineage.depends_on, depended_on_by, superseded_by,
+                  related_assumptions, related_policies, referenced_by, and
+                  scope.governs_features each name records the project has
   superseded-by   an active record that also declares superseded_by, and a
                   superseded record still anchored in source after the
                   successor it names has gone active
@@ -114,9 +125,28 @@ func newLintCmd() *cobra.Command {
   no-scenarios    (warning) a record anchored in source that declares zero
                   contract.scenarios — real code with nothing it could be
                   checked against
+  owner-unknown   (warning) a record whose lineage.owner.team is null — the
+                  way a record says no evidence names its owner. Fill it in
+                  once someone knows; never invent a team
   anchor-proves   every @facet-proves: id on an anchor names a scenario the
                   same record actually declares under contract.scenarios —
                   the code-side mirror of proves
+  surface-refs    every data-facet-ref attribute in markup follows
+                  the opaque fref_ token or readable feature-reference grammar.
+                  With a private surface-refs.json mapping, opaque tokens also
+                  resolve to existing features and declared scenarios.
+                  (warning) a reference to an active feature
+                  without a scenario. Reported with file and line. A value
+                  written as an expression is not judged
+  surface-refs-tested
+                  a data-facet-ref names a scenario no test of the record
+                  claims through proves, or names the feature alone while no
+                  scenario of it is claimed. Split from surface-refs so a
+                  project can set the two apart; error by default
+  surface-refs-mapping
+                  (info) opaque fref_ tokens were checked for their format
+                  only, because the registry has no private surface-refs.json
+                  mapping. Set it to error to require the mapping
   proves-anchored (experimental, off by default) every verification.*[].proves
                   entry whose test file exists needs an '@facet-proves:'
                   anchor for that scenario, under an '@facet:' tag of the same
@@ -170,7 +200,8 @@ registry):
 
   lint:
     rules:
-      proves: warning              # off | warning | error
+      surface-refs: warning        # off | warning | error
+      surface-refs-tested: off
       proves-anchored: error       # experimental, off unless set
 
 'off' stops the check from running; 'warning' and 'error' restate the
@@ -190,9 +221,23 @@ An error already in HEAD stops no one who did not touch it, and an unstaged
 change — broken or repaired — changes nothing. This is the check the plugin's
 commit gate runs, so a pre-commit hook and CI can run the same one. On an
 unborn branch the baseline is empty; a damaged HEAD is an error, never a clean
-report. Without --staged the whole repository is checked.`,
+report.
+
+With --changed only what changed since HEAD is reported: staged, unstaged and
+untracked files alike. The working tree is linted as a whole, and a finding is
+kept when it concerns a changed file, a record whose file changed, or a record
+an anchor in a changed source file names, before or after the change. Errors
+and warnings are reported; info findings are left to the full run. A finding
+in a record nobody touched is not shown, so the output stays about the change.
+This is the check to run once when the work is done, before handing it over or
+opening a pull request — not after every edit. It cannot be combined with
+--staged. Without --staged or --changed the whole repository is checked.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := ResolveRoot(cmd)
+
+			if staged && changed {
+				return fmt.Errorf("--staged and --changed cannot be combined: --staged judges the index against HEAD, --changed the working tree")
+			}
 
 			if staged {
 				// The staged comparison always lints every registry with the
@@ -233,6 +278,20 @@ report. Without --staged the whole repository is checked.`,
 			// registries read, or every anchor of another product reads as
 			// dangling.
 			opts.Registry = registry
+			if changed {
+				report, scope, err := changedLint(root, opts)
+				if err != nil {
+					return err
+				}
+				if !asJSON {
+					if len(scope.files) == 0 {
+						fmt.Println("Nothing changed since HEAD.")
+						return nil
+					}
+					fmt.Printf("Changed since HEAD: %d file(s), %d record id(s) in scope.\n", len(scope.files), len(scope.ids))
+				}
+				return emitLintReport(report, asJSON)
+			}
 			report, err := facet.LintAll(root, opts)
 			if err != nil {
 				return err
@@ -243,7 +302,8 @@ report. Without --staged the whole repository is checked.`,
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit findings as JSON")
 	cmd.Flags().BoolVar(&staged, "staged", false, "check only the index: report the errors it introduces compared with HEAD (what the commit gate runs)")
-	cmd.Flags().StringSliceVar(&skip, "skip", nil, "checks to skip (schema, orphan-ids, orphan-records, variants, taxonomy, glossary, duplicate-glossary-term, glossary-near-miss, duplicate-glossary-category, undeclared-glossary-category, empty-glossary-category, sizing, registry-refs, flags, knowledge, backing, deviation, examples, spec-conformance, broken-links, dependencies, superseded-by, proves, verification-targets, unclaimed-tests, sibling-suffix, created-at-history, no-scenarios, anchor-proves, proves-anchored, anchor-roles, test-only-anchors, enum-divergence, unanchored-hotspots, undocumented-directories, error-codes, lost-anchors, plugin-lint, shared-claims, shared-claims-incomplete, shared-spec-case, shared-symbol, repeated-primary, identical-scenarios)")
+	cmd.Flags().BoolVar(&changed, "changed", false, "report only the errors and warnings of what changed since HEAD, staged, unstaged or untracked (run once when the work is done)")
+	cmd.Flags().StringSliceVar(&skip, "skip", nil, "checks to skip (schema, orphan-ids, orphan-records, variants, taxonomy, glossary, duplicate-glossary-term, glossary-near-miss, duplicate-glossary-category, undeclared-glossary-category, empty-glossary-category, sizing, registry-refs, flags, knowledge, backing, deviation, examples, spec-conformance, broken-links, dependencies, superseded-by, proves, verification-targets, unclaimed-tests, sibling-suffix, created-at-history, no-scenarios, owner-unknown, anchor-proves, surface-refs, surface-refs-tested, surface-refs-mapping, proves-anchored, anchor-roles, test-only-anchors, enum-divergence, unanchored-hotspots, undocumented-directories, missing-anchors, error-codes, lost-anchors, plugin-lint, schema-copies, record-extensions, shared-claims, shared-claims-incomplete, shared-spec-case, shared-symbol, repeated-primary, identical-scenarios)")
 	cmd.Flags().StringVar(&today, "today", "", "ISO date used for flag retirement checks (default: today, UTC)")
 	cmd.Flags().StringVar(&registry, "registry", "", "check only this registry (default: all declared in "+facet.ConfigName+")")
 	return cmd
@@ -310,6 +370,10 @@ func printReport(r facet.Report) {
 	}
 	fmt.Printf("\n%d record(s), %d anchor(s) checked%s — %d error(s), %d warning(s)%s%s\n",
 		r.Checked.Records, r.Checked.Anchors, scope, errs, warns, warningBreakdown(r), info)
+	if c := r.Checked.AnchorCoverage; c != nil {
+		fmt.Printf("%d of %d required file(s) anchored (%d%%), as declared by anchors.required\n",
+			c.Anchored, c.Required, c.Percent())
+	}
 }
 
 // warningBreakdown names which checks the warnings came from, largest first.

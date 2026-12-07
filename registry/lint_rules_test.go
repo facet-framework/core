@@ -8,16 +8,9 @@ import (
 	"testing"
 )
 
-const paletteContract = `    - id: open-from-keyboard
-      statement: |
-        Then the palette opens from the keyboard
-    - id: search-records
-      statement: |
-        Then records can be searched
-`
-
-// rulesProject is a registry with one active record with one claimed scenario and one without a test.
-// When anchored is false, the test file lacks its proves anchor.
+// rulesProject is a registry with one active record whose scenario a test
+// claims, a markup element naming a second scenario no test claims, and, when
+// anchored is false, a test file without the proves anchor.
 func rulesProject(t *testing.T, config string, anchored bool) string {
 	t.Helper()
 	root := project(t, config)
@@ -30,11 +23,69 @@ func rulesProject(t *testing.T, config string, anchored bool) string {
 	}
 	writeFile(t, filepath.Join(root, "src", "palette_test.go"), test)
 	writeFile(t, filepath.Join(root, "src", "palette.ts"), "// @"+"facet: workspace/search/palette\n// @facet-role: primary\nexport const p = 1;\n")
+	writeFile(t, filepath.Join(root, "index.html"), "<a data-facet-ref=\"workspace/search/palette#search-records\"></a>\n")
 	return root
 }
 
 func rulesConfig(rules string) string {
 	return "schema_version: \"0.1\"\nlint:\n  rules:\n" + rules
+}
+
+func TestSurfaceRefsTestedFollowsRuleSeverity(t *testing.T) {
+	cases := []struct {
+		name, rules string
+		want        Severity
+		count       int
+		failed      bool
+	}{
+		{"default is error", "", SeverityError, 1, true},
+		{"error", "    surface-refs-tested: error\n", SeverityError, 1, true},
+		{"warning", "    surface-refs-tested: warning\n", SeverityWarning, 1, false},
+		{"off", "    surface-refs-tested: off\n", "", 0, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			config := ""
+			if c.rules != "" {
+				config = rulesConfig(c.rules)
+			}
+			rep := lintProject(t, rulesProject(t, config, true))
+			got := findings(rep, CheckSurfaceRefsTested)
+			if len(got) != c.count {
+				t.Fatalf("want %d surface-refs-tested findings, got %+v", c.count, got)
+			}
+			if c.count == 1 && got[0].Severity != c.want {
+				t.Fatalf("want severity %s, got %+v", c.want, got[0])
+			}
+			if rep.Failed() != c.failed {
+				t.Fatalf("Failed() = %v, want %v: %+v", rep.Failed(), c.failed, rep.Findings)
+			}
+		})
+	}
+}
+
+func TestSurfaceRefsAndTestedAreSeparateChecks(t *testing.T) {
+	root := rulesProject(t, rulesConfig("    surface-refs: off\n"), true)
+	writeFile(t, filepath.Join(root, "index.html"),
+		"<a data-facet-ref=\"workspace/search/palette#search-records\"></a>\n<a data-facet-ref=\"workspace/search/palette#nope\"></a>\n")
+	rep := lintProject(t, root)
+	if got := findings(rep, "surface-refs"); len(got) != 0 {
+		t.Fatalf("surface-refs is off, got %+v", got)
+	}
+	if got := findings(rep, CheckSurfaceRefsTested); len(got) != 1 {
+		t.Fatalf("surface-refs-tested must still report the unclaimed scenario, got %+v", got)
+	}
+
+	root = rulesProject(t, rulesConfig("    surface-refs-tested: off\n"), true)
+	writeFile(t, filepath.Join(root, "index.html"),
+		"<a data-facet-ref=\"workspace/search/palette#search-records\"></a>\n<a data-facet-ref=\"workspace/search/palette#nope\"></a>\n")
+	rep = lintProject(t, root)
+	if got := findings(rep, "surface-refs"); len(got) != 1 || !strings.Contains(got[0].Message, `"nope"`) {
+		t.Fatalf("surface-refs must still report the unknown scenario, got %+v", got)
+	}
+	if got := findings(rep, CheckSurfaceRefsTested); len(got) != 0 {
+		t.Fatalf("surface-refs-tested is off, got %+v", got)
+	}
 }
 
 func TestProvesAnchoredIsOffByDefault(t *testing.T) {
@@ -125,7 +176,7 @@ func TestRulesRestateSeverityOfAnyCheck(t *testing.T) {
 }
 
 func TestUnknownRuleNameIsAConfigErrorOfLintOnly(t *testing.T) {
-	root := rulesProject(t, rulesConfig("    provez: off\n    proves: error\n"), true)
+	root := rulesProject(t, rulesConfig("    surface-refz: off\n    proves: error\n"), true)
 	cfg, err := LoadConfig(root)
 	if err != nil {
 		t.Fatalf("a misspelt rule must not break loading the configuration: %v", err)
@@ -134,13 +185,13 @@ func TestUnknownRuleNameIsAConfigErrorOfLintOnly(t *testing.T) {
 		t.Fatalf("the unknown entry must be ignored and the valid one kept, got %+v", rules)
 	}
 	got := findings(lintProject(t, root), "config")
-	if len(got) != 1 || got[0].Severity != SeverityError || !strings.Contains(got[0].Message, `unknown check "provez"`) || got[0].Path != ".facetrc.yaml" {
+	if len(got) != 1 || got[0].Severity != SeverityError || !strings.Contains(got[0].Message, `unknown check "surface-refz"`) || got[0].Path != ".facetrc.yaml" {
 		t.Fatalf("lint must report the unknown rule as one config error, got %+v", got)
 	}
 }
 
 func TestInvalidRuleSeverityIsAConfigErrorOfLintOnly(t *testing.T) {
-	root := rulesProject(t, rulesConfig("    proves: fatal\n"), true)
+	root := rulesProject(t, rulesConfig("    surface-refs: fatal\n"), true)
 	if _, err := LoadConfig(root); err != nil {
 		t.Fatalf("an invalid severity must not break loading: %v", err)
 	}
@@ -208,6 +259,13 @@ func TestSharedClaimsIsAValidRuleName(t *testing.T) {
 	}
 }
 
+func TestRecordExtensionsIsAValidRuleName(t *testing.T) {
+	root := rulesProject(t, rulesConfig("    record-extensions: off\n"), true)
+	if got := findings(lintProject(t, root), "config"); len(got) != 0 {
+		t.Fatalf("record-extensions is a check name, got %+v", got)
+	}
+}
+
 func TestProvesAnchoredReadsATestFileOutsideTheSources(t *testing.T) {
 	root := rulesProject(t, "schema_version: \"0.1\"\nsources:\n  - src\nlint:\n  rules:\n    proves-anchored: error\n", false)
 	writeFile(t, filepath.Join(root, "test", "palette_test.go"), "// @"+"facet: workspace/search/palette\n// @facet-"+"proves: open-from-keyboard\npackage test\n")
@@ -255,7 +313,7 @@ func TestLintCheckNamesCoverEveryEmittedCheck(t *testing.T) {
 	if seen < 30 {
 		t.Fatalf("the scan found only %d Check literals; the pattern no longer matches the sources", seen)
 	}
-	for _, name := range []string{CheckProvesAnchored, CheckSharedSpecCase, CheckSharedSymbol, CheckRepeatedPrimary, CheckIdenticalScenarios, CheckSharedClaimsIncomplete} {
+	for _, name := range []string{CheckSurfaceRefsTested, CheckSurfaceRefsMapping, CheckProvesAnchored, CheckSharedSpecCase, CheckSharedSymbol, CheckRepeatedPrimary, CheckIdenticalScenarios, CheckSharedClaimsIncomplete, CheckMissingAnchors} {
 		if !known[name] {
 			t.Errorf("constant check name %q is missing from LintCheckNames", name)
 		}
@@ -263,13 +321,14 @@ func TestLintCheckNamesCoverEveryEmittedCheck(t *testing.T) {
 }
 
 func TestRulesApplyToEveryRegistry(t *testing.T) {
-	root := project(t, "schema_version: \"0.1\"\nlint:\n  rules:\n    proves: warning\nregistries:\n  one:\n    records: one/docs/facets\n  two:\n    records: two/docs/facets\n")
+	root := project(t, "schema_version: \"0.1\"\nlint:\n  rules:\n    surface-refs-tested: warning\nregistries:\n  one:\n    records: one/docs/facets\n  two:\n    records: two/docs/facets\n")
 	for _, name := range []string{"one", "two"} {
 		body := "schema_version: \"0.1\"\nid: workspace/search/" + name + "\nlifecycle: active\ncontract:\n  scenarios:\n" + paletteContract
 		writeFile(t, filepath.Join(root, name, "docs", "facets", "features", "workspace", "search", name+".yaml"), body)
 		writeFile(t, filepath.Join(root, name, "src", "a.ts"), "// @"+"facet: "+name+":workspace/search/"+name+"\n// @facet-role: primary\n")
+		writeFile(t, filepath.Join(root, name, "index.html"), "<a data-facet-ref=\""+name+":workspace/search/"+name+"#search-records\"></a>\n")
 	}
-	got := findings(lintProject(t, root), "proves")
+	got := findings(lintProject(t, root), CheckSurfaceRefsTested)
 	if len(got) != 2 {
 		t.Fatalf("want one finding per registry, got %+v", got)
 	}

@@ -134,6 +134,8 @@ func examplesRowHint(b ExamplesBlock) string {
 }
 
 // sizingFloor and sizingCeiling bound the scenario count of a shipped record.
+// A project may move the ceiling with
+// lint.rules.sizing [severity, {max_scenarios: n}].
 const (
 	sizingFloor   = 2
 	sizingCeiling = 12
@@ -142,6 +144,7 @@ const (
 // lintSizing reports a shipped record whose scenario count puts it at the wrong
 // level of the decomposition.
 func lintSizing(reg Registry, rep *Report, features []Record) {
+	ceiling := reg.config.SizingCeiling()
 	for _, rec := range features {
 		if !activeSomewhere(rec) {
 			// Skip sizing warnings for records that are not active anywhere: planned
@@ -162,14 +165,14 @@ func lintSizing(reg Registry, rep *Report, features []Record) {
 				Message:  fmt.Sprintf("record %q is active with a single contract scenario", rec.ID),
 				Hint:     "gate 3 of the sizing test (FACET §2.1.1) asks for two to nine, including a failure path — a feature with one observable behaviour is usually a scenario of its parent, so either write the scenarios it is missing or fold it into the record above it",
 			})
-		case n > sizingCeiling:
+		case n > ceiling:
 			rep.add(Finding{
 				Severity: SeverityWarning,
 				Check:    "sizing",
 				ID:       rec.ID,
 				Path:     reg.Rel(rec.Path),
-				Message:  fmt.Sprintf("record %q declares %d contract scenarios", rec.ID, n),
-				Hint:     "gate 3 of the sizing test (FACET §2.1.1) asks for two to nine — past that the scenarios have usually formed groups that do not reference each other, and those groups are the features; check whether this is a capability rather than a feature",
+				Message:  fmt.Sprintf("record %q declares %d contract scenarios, more than %d", rec.ID, n, ceiling),
+				Hint:     "gate 3 of the sizing test (FACET §2.1.1) asks for two to nine — past that the scenarios have usually formed groups that do not reference each other, and those groups are the features; check whether this is a capability rather than a feature. A project that keeps larger records on purpose sets max_scenarios on lint.rules.sizing in " + ConfigName + ", for example sizing: [warning, {max_scenarios: 30}]",
 			})
 		}
 	}

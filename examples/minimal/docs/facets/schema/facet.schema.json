@@ -35,6 +35,10 @@
       ],
       "description": "Current lifecycle state of the feature. 'planned' = documented but not yet implemented (no source anchor required); 'active' = implemented and deployed (source anchor enforced by CI); 'deprecated' = being phased out; 'sunset' = removed."
     },
+    "media": {
+      "$ref": "#/definitions/media",
+      "description": "Optional default image or video for the feature."
+    },
     "intent": {
       "type": "object",
       "required": [
@@ -289,7 +293,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Feature IDs that depend on this feature.",
+          "description": "Legacy inverse of depends_on. Declare new dependencies on the dependent feature in lineage.depends_on.",
           "default": []
         },
         "related_policies": {
@@ -297,7 +301,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Policy IDs (policy/<domain>/<name>) that govern this feature.",
+          "description": "Legacy policy links. Declare new links on the governing policy in scope.governs_features.",
           "default": []
         },
         "related_assumptions": {
@@ -388,6 +392,11 @@
     }
   },
   "definitions": {
+    "media": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9_][A-Za-z0-9_. -]*/)*[A-Za-z0-9_][A-Za-z0-9_. -]*\\.(?:png|jpe?g|gif|webp|mp4|webm)$",
+      "description": "A PNG, JPEG, GIF, WebP, MP4, or WebM path relative to record_media.directory in .facetrc.yaml."
+    },
     "scenario": {
       "type": "object",
       "required": [
@@ -396,6 +405,10 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "media": {
+          "$ref": "#/definitions/media",
+          "description": "Optional image or video illustrating this scenario."
+        },
         "id": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
@@ -422,6 +435,11 @@
               "columns"
             ]
           }
+        },
+        "source": {
+          "type": "string",
+          "enum": ["code-review", "owner"],
+          "description": "How the statement entered the record. code-review: derived solely from static inspection of source code, so it states what the code does rather than what anyone intended. owner: stated or confirmed as intended by the feature's owner; the value names nobody, so the review of the change that writes it is the only attribution. Absent: nobody recorded how it was derived."
         },
         "audience": {
           "type": "string",
@@ -492,6 +510,22 @@
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "deviation"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "not": {
+                  "const": "owner"
                 }
               }
             }
@@ -952,8 +986,8 @@
       "additionalProperties": false,
       "properties": {
         "team": {
-          "type": "string",
-          "description": "Owning team name."
+          "type": ["string", "null"],
+          "description": "Owning team name. null declares the owner unknown: the key stays so the gap is visible, and 'facet lint' reports it as an owner-unknown warning. Never invent a team name."
         },
         "individual": {
           "type": "string",

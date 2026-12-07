@@ -147,7 +147,7 @@ if [ "$TOOL" = "Bash" ]; then
     CONTEXT="${CONTEXT:+$CONTEXT
 
 }More than $FACET_BULK_MAX_FILES changed files carry FACET anchors; only the first $FACET_BULK_MAX_FILES were
-checked after this command. Run 'facet lint' for the rest."
+checked after this command. 'facet lint --changed' covers the rest when the work is done."
   fi
 else
   [ -n "$FILE" ] || exit 0

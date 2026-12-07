@@ -1,0 +1,261 @@
+schema_version: "0.1"
+id: authoring/guardrails/record-edit-tools
+lifecycle: active
+intent:
+  summary: |
+    Lets an agent adjust an existing feature record through two MCP tools:
+    scenario_upsert adds or replaces one contract scenario, and
+    verification_add records a test and the scenarios it proves. Both
+    validate the changed record before writing and refuse an edit that adds
+    an error, so a broken record never reaches the working tree.
+
+    The tools exist because adjusting one scenario by hand cost more than the
+    change: agents read the authoring guide, the authoring, anchoring and
+    before-pr skills and parts of the schema in every session, wrote the YAML
+    by hand or by script, then ran lint and repaired what it reported.
+
+    Only the changed lines of the file are rewritten. Comments, key order,
+    quoting and block scalars of everything else stay as written, and the
+    tool answers with a unified diff of the change. Errors the record already
+    had do not block an edit; only errors the edit would add do. No tool
+    creates, renames or deletes a record.
+contract:
+  scenarios:
+    - id: upsert-adds-a-scenario
+      statement: |
+        Given an existing feature record and a scenario id it does not hold
+        When an agent calls scenario_upsert with that id, a statement and examples
+        Then the scenario is appended to contract.scenarios
+        And every other line of the file, comments included, is unchanged
+        And the tool returns a unified diff of the added lines
+    - id: upsert-replaces-the-scenario-with-the-same-id
+      statement: |
+        Given an existing scenario carrying keys besides its statement
+        When an agent calls scenario_upsert with the same id and a new statement
+        Then the statement is replaced in place
+        And its other keys, the comment above it and the scenario count stay as they were
+    - id: an-edit-that-breaks-the-record-writes-nothing
+      statement: |
+        Given an edit after which the record fails its schema
+        When scenario_upsert validates the result before writing
+        Then the file is left unchanged
+        And the tool returns an error naming the findings the edit would add
+    - id: errors-the-record-already-had-do-not-block-an-edit
+      statement: |
+        Given a record that already names a missing test file
+        When an agent replaces one of its scenarios with scenario_upsert
+        Then the edit is written, because the error is not the edit's doing
+    - id: an-unknown-record-is-not-created
+      statement: |
+        Given a feature id that has no record
+        When an agent calls scenario_upsert with it
+        Then the tool returns an error pointing to feature_find
+        And no record file is created
+    - id: proves-names-only-scenarios-of-the-record
+      statement: |
+        Given a verification_add call whose proves names a scenario the record does not hold
+        When the tool runs
+        Then it returns an error naming the unknown id and the record's scenario ids
+        And the file is unchanged
+    - id: the-test-file-must-exist
+      statement: |
+        Given a verification_add call whose test path, the part before '::', names no file
+        When the tool runs
+        Then it returns an error naming the missing file
+        And the file is unchanged
+    - id: a-known-test-gains-scenarios-instead-of-a-second-entry
+      statement: |
+        Given a verification entry for a test
+        When verification_add names the same test with further scenario ids
+        Then the ids are merged into that entry's proves list
+        And repeating the call changes nothing and returns no diff
+    - id: missing-verification-lists-are-created
+      statement: |
+        Scenario Outline: Create the verification list a test needs
+          Given a record <state>
+          When verification_add records a test of kind <kind>
+          Then the entry is written under verification.<kind>
+          And every other line of the file is unchanged
+
+          Examples:
+            | state                                     | kind              |
+            | without that kind of verification         | integration_tests |
+            | without a verification section            | unit_tests        |
+    - id: the-tools-answer-over-an-mcp-session
+      statement: |
+        Given the MCP server facet mcp serves
+        When a client calls scenario_upsert with numeric example cells and then verification_add
+        Then both edits are written
+        And a later scenario_upsert that leaves examples out keeps the outline's table
+        And a refused call returns a tool error naming the allowed verification kinds
+    - id: a-new-test-entry-follows-its-siblings
+      statement: |
+        Given a verification list whose last entry has a plain id and an inline proves list
+        When verification_add appends a new test to that list
+        Then the new entry also has a plain id and an inline proves list
+        And every other line of the file is unchanged
+    - id: leaving-examples-out-keeps-the-table
+      statement: |
+        Given a scenario outline with an examples table
+        When scenario_upsert rewords its statement and leaves examples out
+        Then the table stays as written
+        And only an explicit empty examples list removes it
+        And a statement that names a placeholder with no table left is refused, for a new scenario as well
+    - id: no-edit-is-lost
+      statement: |
+        Given edits that race: eight scenario_upsert calls on one record at once, or another process writing the record after the tool read it
+        When the tools write
+        Then the eight calls all succeed and the record holds all eight new scenarios
+        And the call facing the outside write returns an error asking to retry and leaves that content in the file
+    - id: only-feature-records-can-be-edited
+      statement: |
+        Given an id with a '..' or empty segment, a leading '/', or a record that links outside the features directory
+        When scenario_upsert or verification_add is called with it
+        Then the tool returns an error
+        And no file inside or outside the registry is changed
+    - id: an-edit-changes-only-what-it-names
+      statement: |
+        Given a record whose layout would make the line splice change another value, such as a keep-chomped statement before the insertion point
+        When the tool compares the decoded record before and after the edit
+        Then it refuses the edit, naming the top-level key that would change
+        And the file is unchanged
+    - id: a-record-keeps-its-line-endings
+      statement: |
+        Given a record with CRLF line endings, or one that ends with its contract without a final newline
+        When the tools add or replace a scenario or a test reference
+        Then the edit is written and every line ends the way the file's lines do
+        And a missing final newline is added and the tool's note says so
+    - id: layouts-the-tools-cannot-edit-are-refused
+      statement: |
+        Scenario Outline: Refuse a layout the line splice cannot edit
+          Given a record with <layout>
+          When scenario_upsert edits that scenario
+          Then it returns an error saying <message>
+          And the file is unchanged
+
+          Examples:
+            | layout                         | message                             |
+            | a scenario written inline      | the scenario is written inline      |
+            | a YAML anchor and alias        | the record uses anchors or aliases  |
+            | the scenario id twice          | the id appears twice                |
+    - id: an-empty-inline-test-list-is-filled
+      statement: |
+        Given a record with unit_tests: []
+        When verification_add records a unit test
+        Then the empty list becomes a block list holding the new entry
+        And every other line of the file is unchanged
+    - id: unsaved-content-is-validated-as-given
+      statement: |
+        Scenario Outline: Validate the content a tool is about to write, not the file on disk
+          Given a <document> whose file on disk is <disk>
+          When ValidateRecordContent checks content that is <content> for that path
+          Then <outcome>
+
+          Examples:
+            | document                                                      | disk           | content                                                   | outcome                                       |
+            | manifest, taxonomy, glossary, variant map or product document | valid          | invalid                                                   | the schema finding of the content is reported |
+            | manifest, taxonomy, glossary, variant map or product document | invalid        | valid                                                     | no error is reported                          |
+            | taxonomy, glossary or variant map                             | parsable       | malformed YAML                                            | the could-not-be-read finding is reported     |
+            | taxonomy, glossary or variant map                             | malformed YAML | parsable                                                  | no could-not-be-read finding is reported      |
+            | glossary or variant map                                       | clean          | a duplicate term or a variant replacing an undeclared one | the glossary or variant finding is reported   |
+    - id: a-symlinked-record-stays-a-link
+      statement: |
+        Given a feature record that is a symbolic link to a file inside the features directory with mode 0640
+        When scenario_upsert edits it
+        Then the record is still a link and the link target holds the edit
+        And the target keeps mode 0640 and no temporary file is left beside it
+        And a record written through writeFileAtomically keeps its mode as well
+    - id: a-link-resolving-outside-is-refused-at-write-time
+      statement: |
+        Given a feature record that is a symbolic link to a file outside the features directory
+        When the write itself is attempted
+        Then it is refused with an error naming the features directory
+        And the outside file, the link and the outside directory are unchanged
+verification:
+  unit_tests:
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertAddsAScenarioAndKeepsEveryOtherLine"
+      proves:
+        - upsert-adds-a-scenario
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertReplacesTheScenarioWithTheSameID"
+      proves:
+        - upsert-replaces-the-scenario-with-the-same-id
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertWritesNothingWhenTheResultBreaksTheSchema"
+      proves:
+        - an-edit-that-breaks-the-record-writes-nothing
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertIgnoresErrorsTheRecordAlreadyHad"
+      proves:
+        - errors-the-record-already-had-do-not-block-an-edit
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertRejectsAnUnknownRecord"
+      proves:
+        - an-unknown-record-is-not-created
+    - id: "cli/mcp_record_edit_test.go::TestVerificationAddRefusesAnUnknownScenario"
+      proves:
+        - proves-names-only-scenarios-of-the-record
+    - id: "cli/mcp_record_edit_test.go::TestVerificationAddRefusesAMissingTestFile"
+      proves:
+        - the-test-file-must-exist
+    - id: "cli/mcp_record_edit_test.go::TestVerificationAddMergesIntoTheTestsExistingEntry"
+      proves:
+        - a-known-test-gains-scenarios-instead-of-a-second-entry
+    - id: "cli/mcp_record_edit_test.go::TestVerificationAddCreatesAMissingKindAndKeepsComments"
+      proves:
+        - missing-verification-lists-are-created
+    - id: "cli/mcp_record_edit_test.go::TestVerificationAddCreatesTheVerificationSection"
+      proves:
+        - missing-verification-lists-are-created
+    - id: "cli/mcp_record_edit_test.go::TestRecordEditToolsOverMCP"
+      proves:
+        - the-tools-answer-over-an-mcp-session
+    - id: "cli/mcp_record_edit_test.go::TestVerificationAddWritesANewEntryLikeItsSiblings"
+      proves:
+        - a-new-test-entry-follows-its-siblings
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertKeepsTheTableUnlessExamplesIsAnEmptyList"
+      proves:
+        - leaving-examples-out-keeps-the-table
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertRefusesANewOutlineWithoutATable"
+      proves:
+        - leaving-examples-out-keeps-the-table
+    - id: "cli/mcp_record_edit_test.go::TestRecordEditsInParallelKeepEveryWrite"
+      proves:
+        - no-edit-is-lost
+    - id: "cli/mcp_record_edit_test.go::TestCommitRecordEditRefusesAFileChangedMeanwhile"
+      proves:
+        - no-edit-is-lost
+    - id: "cli/mcp_record_edit_test.go::TestRecordEditRefusesIDsOutsideTheFeaturesDirectory"
+      proves:
+        - only-feature-records-can-be-edited
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertRefusesAnEditThatWouldChangeAnotherValue"
+      proves:
+        - an-edit-changes-only-what-it-names
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertEditsARecordWithoutAFinalNewline"
+      proves:
+        - a-record-keeps-its-line-endings
+    - id: "cli/mcp_record_edit_test.go::TestRecordEditKeepsCRLFLineEndings"
+      proves:
+        - a-record-keeps-its-line-endings
+    - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertRefusesLayoutsItCannotEdit"
+      proves:
+        - layouts-the-tools-cannot-edit-are-refused
+    - id: "cli/mcp_record_edit_test.go::TestVerificationAddFillsAnEmptyInlineList"
+      proves:
+        - an-empty-inline-test-list-is-filled
+    - id: "registry/validate_record_test.go::TestValidateRecordContentValidatesGivenDataForRegistryDocuments"
+      proves:
+        - unsaved-content-is-validated-as-given
+    - id: "registry/validate_record_test.go::TestValidateRecordContentRunsGlossaryAndVariantChecksOnGivenData"
+      proves:
+        - unsaved-content-is-validated-as-given
+    - id: "cli/mcp_record_edit_test.go::TestRecordEditKeepsASymlinkedRecordALink"
+      proves:
+        - a-symlinked-record-stays-a-link
+    - id: "cli/mcp_record_edit_test.go::TestWriteFileAtomicallyKeepsTheFileMode"
+      proves:
+        - a-symlinked-record-stays-a-link
+    - id: "cli/mcp_record_edit_test.go::TestWriteFileAtomicallyRefusesALinkResolvingOutsideTheFeaturesDirectory"
+      proves:
+        - a-link-resolving-outside-is-refused-at-write-time
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-06"
+  superseded_by: null

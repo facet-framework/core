@@ -143,13 +143,14 @@ func validateRecord(reg Registry, rep *Report, schema *jsonschema.Schema, rec Re
 		return
 	}
 	addFinding := func(loc, message string) {
+		path := rec.fileFor(strings.Split(loc, "/"))
 		if loc == "" {
 			loc = "(document root)"
 		}
 		rep.add(Finding{
 			Severity: SeverityError,
 			Check:    "schema",
-			Path:     reg.Rel(rec.Path),
+			Path:     reg.Rel(path),
 			ID:       rec.ID,
 			Message:  fmt.Sprintf("%s: %s", loc, message),
 		})

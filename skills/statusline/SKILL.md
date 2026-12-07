@@ -1,6 +1,6 @@
 ---
 name: statusline
-description: Show the FACET registry state in the Claude Code status line — record counts, active features, and how many still need owner-supplied Knowledge answers. Use when the user asks to display, show, or add FACET to their status line, or wants the registry visible while they work.
+description: Show the FACET registry state in the Claude Code or Codex CLI status line — record counts, active features, and how many still need owner-supplied Knowledge answers. Use when the user asks to display, show, or add FACET to their status line, or wants the registry visible while they work.
 ---
 
 # Put the FACET registry in the status line
@@ -14,7 +14,18 @@ FACET 42 records · 38 active · 6 need knowledge
 It reads only record files, never the source tree, so it stays instant. Outside
 a FACET project it prints nothing.
 
-## Wiring it up
+## Codex CLI
+
+Install and enable the FACET plugin and put the native Core CLI on PATH
+as described in [FACET in Codex](../../docs/CODEX.md). The installed
+`registry` MCP server offers the **FACET registry** status line provider.
+
+Enable **Custom status line** in `/experimental` and restart the Codex CLI.
+In the target project, open `/statusline`, choose **Choose a status line
+provider**, and select **FACET registry**. Ask before changing the user's
+selection. Confirm that the footer shows the counts in the target project.
+
+## Claude Code
 
 A plugin cannot set the main status line itself, so this goes in the project's
 `.claude/settings.json`. **Ask before writing it** — the status line is the

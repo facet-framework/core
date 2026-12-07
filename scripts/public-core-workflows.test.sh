@@ -46,8 +46,14 @@ else
   printf 'FAIL ci-green decides on the needed results\n'
   FAILED=1
 fi
-check "Go is built and vetted on Linux, macOS and Windows with the go.mod version and the pinned release Go, and tested on Linux" \
-  '.jobs.go.strategy.matrix.os == ["ubuntu-24.04", "macos-15", "windows-2025"] and .jobs.go.strategy.matrix.go == ["go.mod", "pinned"]
+check "Go builds on Linux with optional macOS and Windows and preserves the release validation matrix" \
+  '(.jobs.go.strategy.matrix.os as $os |
+     ($os | startswith("${{ fromJSON(format(")) and
+     ($os | contains("ubuntu-24.04") and contains("macos-15") and contains("windows-2025")
+           and contains("vars.BUILD_MACOS_ENABLED") and contains("vars.BUILD_WINDOWS_ENABLED")
+           and ([split("github.event_name == '"'"'push'"'"'")[]] | length == 3)
+           and ([split("startsWith(github.head_ref, '"'"'release/'"'"')")[]] | length == 3)))
+   and .jobs.go.strategy.matrix.go == ["go.mod", "pinned"]
    and ([.jobs.go.steps[] | select(.run == "go build ./..." or .run == "go vet ./...") | .if // ""] == ["", ""])
    and ([.jobs.go.steps[] | select(.run == "go test ./...") | .if] == ["runner.os == '"'"'Linux'"'"'"])
    and ([.jobs.go.steps[] | select((.uses // "") | startswith("actions/setup-go@")) | .with] == [{

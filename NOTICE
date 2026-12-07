@@ -21,3 +21,10 @@ LICENSE file in that directory.
 Additional dependency notices and license texts are listed in THIRD_PARTY.json
 and supplied verbatim under THIRD_PARTY_LICENSES/. This NOTICE is informational;
 it does not replace or modify those licenses.
+
+FACET name and logo
+
+The FACET logo (the mark of two offset blocks and the wordmark, including
+docs/assets/facet-mark.svg and docs/assets/facet-mark-dark.svg) is not covered
+by the Apache License 2.0. Forks and derived works must not use it. The FACET
+name is not licensed either (Apache License 2.0, section 6).

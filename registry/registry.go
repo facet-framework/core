@@ -34,23 +34,36 @@ func SchemaFor(category string) string {
 
 // Registry describes where one project keeps its FACET data.
 type Registry struct {
+	readRoot   *os.Root
+	readBudget *scopedReadBudget
+	config     *Config
 	// categorySnapshot is private to one synchronous lint invocation. Ordinary
 	// registry readers continue to observe the filesystem on every call.
 	categorySnapshot map[string]categoryLoad
 	specSources      []spec.Source
 
-	Name       string                   // declared name; empty for a project that declares none
-	Root       string                   // repository root
-	RecordsDir string                   // absolute path to the records directory
-	SchemaDir  string                   // absolute path to the JSON schemas
-	Sources    []string                 // legacy path filters; with SourceView, scoped to selected repositories
-	SourceView *sourceview.ResolvedView // frozen coherent source selection; Root still owns the records
+	Name       string // declared name; empty for a project that declares none
+	Root       string // repository root
+	RecordsDir string // absolute path to the records directory
+	SchemaDir  string // absolute path to the JSON schemas
+	// CanonicalSchemas is true when SchemaDir is the schema source at the
+	// repository root (the framework's own layout) rather than a copy the
+	// project vendored. Such a directory is never compared with, or refreshed
+	// from, the schemas a binary ships.
+	CanonicalSchemas bool
+	Sources          []string                 // legacy path filters; with SourceView, scoped to selected repositories
+	SourceView       *sourceview.ResolvedView // frozen coherent source selection; Root still owns the records
 
 	// ConventionsPath is the registry's effective conventions document,
 	// absolute, or empty when the project has none. ConventionsSource says
 	// which step of the precedence chose it (see resolveConventions).
 	ConventionsPath   string
 	ConventionsSource string
+
+	// Extensions is the registry's effective record extension configuration:
+	// the registry's own 'extensions' when it declares one, the project's
+	// otherwise. Nil means every field stays in the main record.
+	Extensions ExtensionConfig
 }
 
 // Open resolves a project's default registry: the only one in a project that
@@ -105,7 +118,8 @@ func (r Registry) Claims(rel string) bool {
 // Adopted reports whether the project uses FACET at all. Every hook checks this
 // first so the tooling stays inert in unrelated repositories.
 func (r Registry) Adopted() bool {
-	return isDir(filepath.Join(r.RecordsDir, "features"))
+	info, err := r.StatReadPath(filepath.Join(r.RecordsDir, "features"))
+	return err == nil && info.IsDir()
 }
 
 // CategoryDir returns the directory holding records of one category.

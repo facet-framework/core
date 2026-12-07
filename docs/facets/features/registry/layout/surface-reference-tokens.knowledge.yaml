@@ -1,0 +1,38 @@
+schema_version: "0.1"
+extends: registry/layout/surface-reference-tokens
+knowledge:
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not for readable references. A source whose records share its
+      visibility can name the feature directly in data-facet-ref.
+
+      Not for retargeting a token. A changed target gets a new token; edit or
+      remove an old entry in surface-refs.json by hand once no build uses it.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Publishing the mapping. surface-refs.json lives with the private records
+      and must stay out of the public repository and its build output.
+
+      Issuing the token before the scenario has a test. The command accepts a
+      declared scenario, but lint reports it under surface-refs-tested until a
+      test claims it through proves.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      Running 'facet surface-ref new <feature-id#scenario-id>' while marking a
+      UI element in public source; docs/ANCHOR-GUIDE.md shows it in the
+      data-facet-ref section.
+    derive_from:
+      - anchors
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      The command prints an fref_ token, surface-refs.json holds it, and
+      'facet lint' with the mapping reports nothing about the element.
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      Feature and scenario ids as records declare them, and which registry
+      holds the private records of a project with several.

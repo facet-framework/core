@@ -1130,7 +1130,7 @@ func featuresForClaims(reg Registry) ([]Record, []MeasurementGap) {
 			}
 			return nil
 		}
-		if !d.IsDir() && filepath.Ext(path) == ".yaml" {
+		if _, _, extension := SplitExtensionPath(path); !d.IsDir() && filepath.Ext(path) == ".yaml" && !extension {
 			paths = append(paths, path)
 		}
 		return nil
@@ -1138,7 +1138,7 @@ func featuresForClaims(reg Registry) ([]Record, []MeasurementGap) {
 	sort.Strings(paths)
 	var recs []Record
 	for _, path := range paths {
-		rec, err := LoadRecord(path, "features")
+		rec, err := reg.LoadRecord(path, "features")
 		if err != nil {
 			gaps = append(gaps, MeasurementGap{Registry: reg.Name, Path: reg.Rel(path), Reason: "record not read: " + err.Error()})
 			continue

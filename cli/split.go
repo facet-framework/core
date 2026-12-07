@@ -60,9 +60,22 @@ The exit code is 0 whether or not something was lost. This reports.`,
 
 			parentID, childIDs := args[0], args[1:]
 
-			parentYAML, source, err := readParent(root, reg, parentID, from)
+			parentYAML, source, err := readParent(root, reg, parentID, from, "")
 			if err != nil {
 				return err
+			}
+
+			// Records compare as full records: a field that lives in an
+			// extension file counts as carried, and an extension left behind
+			// by the split shows up as a loss.
+			var parentExts [][]byte
+			for _, suffix := range reg.Extensions.Suffixes() {
+				if data, _, err := readParent(root, reg, parentID, from, suffix); err == nil {
+					parentExts = append(parentExts, data)
+				}
+			}
+			if parentYAML, err = facet.MergeRecordYAML(parentYAML, parentExts); err != nil {
+				return fmt.Errorf("reading the parent's extensions: %w", err)
 			}
 
 			children := map[string][]byte{}
@@ -71,6 +84,15 @@ The exit code is 0 whether or not something was lost. This reports.`,
 				data, err := os.ReadFile(path)
 				if err != nil {
 					return fmt.Errorf("reading the child %s: %w", id, err)
+				}
+				var exts [][]byte
+				for _, suffix := range reg.Extensions.Suffixes() {
+					if ext, err := os.ReadFile(facet.ExtensionPath(path, suffix)); err == nil {
+						exts = append(exts, ext)
+					}
+				}
+				if data, err = facet.MergeRecordYAML(data, exts); err != nil {
+					return fmt.Errorf("reading the child %s's extensions: %w", id, err)
 				}
 				children[id] = data
 			}
@@ -116,15 +138,26 @@ The exit code is 0 whether or not something was lost. This reports.`,
 // the default is git rather than the working tree — and the revision is named
 // in the output, because a report that silently read the wrong version would be
 // worse than no report.
-func readParent(root string, reg facet.Registry, id, from string) ([]byte, string, error) {
+//
+// A non-empty suffix reads the parent's extension with that suffix instead.
+func readParent(root string, reg facet.Registry, id, from, suffix string) ([]byte, string, error) {
+	recordPath := reg.PathForID(id)
+	if suffix != "" {
+		recordPath = facet.ExtensionPath(recordPath, suffix)
+	}
 	// A path wins over a revision: somebody who kept a copy aside should be
 	// able to point at it without arguing with git.
 	if info, err := os.Stat(from); err == nil && !info.IsDir() {
+		if suffix != "" {
+			path := facet.ExtensionPath(from, suffix)
+			data, err := os.ReadFile(path)
+			return data, path, err
+		}
 		data, err := os.ReadFile(from)
 		return data, from, err
 	}
 
-	rel, err := filepath.Rel(root, reg.PathForID(id))
+	rel, err := filepath.Rel(root, recordPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("locating %s: %w", id, err)
 	}
@@ -139,7 +172,7 @@ func readParent(root string, reg facet.Registry, id, from string) ([]byte, strin
 	// file is simply still there — a split that has not been committed yet is
 	// the ordinary case, and telling that person "git does not have it" would
 	// send them looking in the wrong place.
-	if data, ferr := os.ReadFile(reg.PathForID(id)); ferr == nil {
+	if data, ferr := os.ReadFile(recordPath); ferr == nil {
 		return data, rel + " (working tree; not committed yet)", nil
 	}
 	return nil, "", fmt.Errorf("neither %s nor the working tree has %s — pass --from with the revision that still had it", spec, id)

@@ -1,0 +1,34 @@
+schema_version: "0.1"
+extends: registry/integrity/scenario-sources
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      A passing test only shows that the code matches the statement the test
+      was written from. When that statement was read from the same code, the
+      test cannot show that the behaviour is wanted. 'source' says which kind
+      of statement a scenario is: 'code-review' was read from the code,
+      'owner' was stated or confirmed by the feature's owner.
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a review status. Whether a test checks what its steps promise is
+      still a review question, and a defect stays a 'deviation'.
+
+      Not a gate. Nothing fails because a scenario is unconfirmed; the listing
+      is a work list for the owner.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      Write 'source' on a contract scenario; 'facet lint' validates it and
+      'facet sources' lists every scenario by source.
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      'facet sources --source code-review' prints the scenarios an owner still
+      has to confirm, and the closing count says how many of them already
+      have a test.

@@ -18,7 +18,10 @@ ROOT=$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$DIR"
 FEATURES="$ROOT/${FACET_RECORDS_DIR:-docs/facets}/features"
 [ -d "$FEATURES" ] || exit 0
 
-RECORDS=$(find "$FEATURES" -name '*.yaml' 2>/dev/null)
+# An extension file (<id>.<suffix>.yaml) belongs to its record and is no record.
+# The rule is registry.SplitExtensionPath, the one the Codex provider
+# (cli/mcp_statusline.go) counts by: a dotted stem is an extension.
+RECORDS=$(find "$FEATURES" -name '*.yaml' ! -name '?*.?*.yaml' 2>/dev/null)
 [ -n "$RECORDS" ] || exit 0
 
 TOTAL=$(printf '%s\n' "$RECORDS" | grep -c '[^[:space:]]')

@@ -73,6 +73,7 @@ type statusEnv struct {
 	version      string
 	root         string
 	home         string
+	host         string
 
 	cfg    *facet.Config
 	cfgErr error
@@ -150,6 +151,7 @@ var setupChecks = []func(*statusEnv) statusRow{
 // @facet-role: primary
 func newSetupStatusCmd(readerAssets fs.FS, version string) *cobra.Command {
 	var asJSON, strict, withEvidence bool
+	var host string
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Report, check by check, how far this project's FACET setup goes",
@@ -168,7 +170,11 @@ Nothing is written. The checks that start something (the MCP and LSP servers)
 do so in this process, against the project, and stop again.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if host != "claude" && host != "codex" {
+				return fmt.Errorf("unknown setup host %q (choose claude or codex)", host)
+			}
 			env := newStatusEnv(ResolveRoot(cmd))
+			env.host = host
 			env.readerAssets, env.version = readerAssets, version
 			rows := make([]statusRow, 0, len(setupChecks))
 			red := 0
@@ -195,6 +201,7 @@ do so in this process, against the project, and stop again.`,
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&host, "host", "claude", "agent host for integration checks (claude or codex)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the rows as a JSON array of {id, state, finding, evidence}")
 	cmd.Flags().BoolVar(&strict, "strict", false, "exit 1 when any row is red")
 	cmd.Flags().BoolVar(&withEvidence, "evidence", false, "print each row's evidence under it")
@@ -804,6 +811,11 @@ func checkSchemaCurrent(e *statusEnv) statusRow {
 // agent layer
 
 func checkHooksPlugin(e *statusEnv) statusRow {
+	if e.host == "codex" {
+		return row("hooks.plugin", stateUnmeasured,
+			"hook discovery, trust and execution must be verified in the target Codex session",
+			"check /hooks and observe FACET session context or feedback after an edit")
+	}
 	root := os.Getenv("CLAUDE_PLUGIN_ROOT")
 	if root == "" {
 		root = "unset"
@@ -844,6 +856,10 @@ func checkMCP(e *statusEnv) statusRow {
 
 func checkLSP(e *statusEnv) statusRow {
 	const id = "lsp"
+	if e.host == "codex" {
+		return row(id, stateNotApplicable, "the FACET plugin has no Codex LSP registration",
+			"the bundled .lsp.json registers the anchor language server in Claude Code")
+	}
 	evidence := "in-process LSP initialize request through lspServer.serve over buffers; stdio itself is not exercised"
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -873,6 +889,10 @@ func checkLSP(e *statusEnv) statusRow {
 
 func checkStatusline(e *statusEnv) statusRow {
 	const id = "statusline"
+	if e.host == "codex" {
+		return row(id, stateUnmeasured, "the selected status line provider must be verified in the Codex CLI",
+			"check /statusline for the FACET registry MCP provider and verify its output")
+	}
 	candidates := []string{filepath.Join(e.root, ".claude", "settings.json")}
 	if e.home != "" {
 		candidates = append(candidates, filepath.Join(e.home, ".claude", "settings.json"))

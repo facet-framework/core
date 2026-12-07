@@ -5,6 +5,7 @@ package facet
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -40,6 +41,9 @@ type Report struct {
 		Records    int      `json:"records"`
 		Anchors    int      `json:"anchors"`
 		Registries []string `json:"registries,omitempty"`
+		// AnchorCoverage is the measurement against anchors.required. Nil
+		// when the project declares no policy or the check was skipped.
+		AnchorCoverage *AnchorCoverage `json:"anchor_coverage,omitempty"`
 	} `json:"checked"`
 	// SharedClaims is the back-list of specification cases, symbols and
 	// scenarios more than one claim points at. Nil when the run skipped it.
@@ -51,6 +55,12 @@ type Report struct {
 	anchors  []Anchor
 	// unread are the selected source files the scan could not read.
 	unread []MeasurementGap
+	// anchorRequired maps each file anchors.required selected in this pass to
+	// whether it is anchored; anchorHits counts the files each pattern
+	// selected. LintAll merges both across registries, which may scan the same
+	// shared file.
+	anchorRequired map[string]bool
+	anchorHits     map[string]int
 }
 
 // Failed reports whether anything blocking was found. Warnings never fail a
@@ -68,10 +78,11 @@ func (r *Report) add(f Finding) { r.Findings = append(r.Findings, f) }
 
 // LintOptions selects which checks run.
 type LintOptions struct {
-	specPin *specPin
-	Scan    ScanOptions
-	Schema  bool // validate records against JSON Schema
-	Skip    map[string]bool
+	specPin     *specPin
+	surfaceMaps map[string]loadedSurfaceMap
+	Scan        ScanOptions
+	Schema      bool // validate records against JSON Schema
+	Skip        map[string]bool
 	// Rules sets the severity of single checks: Severity, or SeverityOff to
 	// stop a check from running. A check it does not name keeps its built-in
 	// severity. LintAll fills it from .facetrc.yaml's lint.rules when the
@@ -120,11 +131,20 @@ type LintOptions struct {
 	// anchor and cross-registry dependency of another product as dangling.
 	// Empty lints every registry.
 	Registry string
+	// Anchors is the declared anchor policy the missing-anchors check measures
+	// against. LintAll fills it from .facetrc.yaml; Lint reads the config at
+	// the registry root when the caller left it nil.
+	Anchors *AnchorPolicy
 }
 
 // Lint runs the registry's integrity checks.
 func Lint(reg Registry, opts LintOptions) (Report, error) {
 	reg.categorySnapshot = make(map[string]categoryLoad)
+	if opts.Anchors == nil && !opts.Skip[CheckMissingAnchors] {
+		if cfg, err := LoadConfig(reg.Root); err == nil {
+			opts.Anchors = cfg.AnchorPolicy()
+		}
+	}
 	return lint(reg, opts)
 }
 
@@ -132,6 +152,26 @@ func Lint(reg Registry, opts LintOptions) (Report, error) {
 // record or registry document. Registry-wide contracts and source walks stay
 // with Lint.
 func ValidateRecord(reg Registry, path string) (Report, error) {
+	return validateRecordFrom(reg, path, os.ReadFile)
+}
+
+// ValidateRecordContent validates data as the record it would become if saved
+// at path, without writing it. Tools that change a record call it first so a
+// change that breaks the record is refused while the file is still intact.
+//
+// @facet: authoring/guardrails/record-edit-tools
+// @facet-role: related
+func ValidateRecordContent(reg Registry, path string, data []byte) (Report, error) {
+	clean := filepath.Clean(path)
+	return validateRecordFrom(reg, path, func(name string) ([]byte, error) {
+		if filepath.Clean(name) == clean {
+			return data, nil
+		}
+		return os.ReadFile(name)
+	})
+}
+
+func validateRecordFrom(reg Registry, path string, read func(string) ([]byte, error)) (Report, error) {
 	var rep Report
 	path = filepath.Clean(path)
 	// Validate registry-wide documents before dispatching record categories.
@@ -148,13 +188,28 @@ func ValidateRecord(reg Registry, path string) (Report, error) {
 		if path != filepath.Clean(document.path) {
 			continue
 		}
+		// Every check below works on these bytes, never on the file again:
+		// ValidateRecordContent hands in content that is not saved yet, and a
+		// second read would validate the old file instead of the edit. A
+		// missing file reads as empty, as the file loaders treat it; any other
+		// read error is reported as the document failing to load.
+		data, readErr := read(path)
+		if os.IsNotExist(readErr) {
+			data, readErr = nil, nil
+		}
+		parse := func(decode func([]byte) error) error {
+			if readErr != nil {
+				return readErr
+			}
+			return decode(data)
+		}
 		schemaPath := filepath.Join(reg.SchemaDir, document.schema)
 		if isFile(schemaPath) {
 			schema, err := compileSchema(schemaPath)
 			if err != nil {
 				rep.add(Finding{Severity: SeverityError, Check: "schema", Path: reg.Rel(schemaPath), Message: fmt.Sprintf("schema could not be compiled: %v", err)})
 			} else {
-				validateRecord(reg, &rep, schema, Record{Path: path, Fields: loadYAMLFields(path)})
+				validateRecord(reg, &rep, schema, Record{Path: path, Fields: decodeYAMLFields(data)})
 			}
 		}
 		// Root declarations have a few local contracts beyond their schemas.
@@ -162,11 +217,12 @@ func ValidateRecord(reg Registry, path string) (Report, error) {
 		// records or an anchor walk, so write-time validation stays constant-size.
 		switch path {
 		case filepath.Clean(reg.TaxonomyPath()):
-			if _, err := LoadTaxonomy(path); err != nil {
+			if err := parse(func(b []byte) error { _, err := parseTaxonomy(b); return err }); err != nil {
 				rep.add(Finding{Severity: SeverityError, Check: "taxonomy", Path: reg.Rel(path), Message: fmt.Sprintf("taxonomy could not be read: %v", err)})
 			}
 		case filepath.Clean(reg.GlossaryPath()):
-			glossary, err := LoadGlossary(path)
+			var glossary *Glossary
+			err := parse(func(b []byte) (err error) { glossary, err = parseGlossary(b); return err })
 			if err != nil {
 				rep.add(Finding{Severity: SeverityError, Check: "glossary", Path: reg.Rel(path), Message: fmt.Sprintf("glossary could not be read: %v", err)})
 			} else if glossary.Configured() {
@@ -175,7 +231,8 @@ func ValidateRecord(reg Registry, path string) (Report, error) {
 				lintUndeclaredGlossaryCategories(reg, &rep, glossary)
 			}
 		case filepath.Clean(reg.VariantMapPath()):
-			variants, err := LoadVariantMap(path)
+			var variants *VariantMap
+			err := parse(func(b []byte) (err error) { variants, err = parseVariantMap(b); return err })
 			if err != nil {
 				rep.add(Finding{Severity: SeverityError, Check: "variants", Path: reg.Rel(path), Message: fmt.Sprintf("variant map could not be read: %v", err)})
 			} else if variants.Configured() {
@@ -192,7 +249,16 @@ func ValidateRecord(reg Registry, path string) (Report, error) {
 	if len(parts) < 2 || SchemaFor(parts[0]) == "" {
 		return rep, fmt.Errorf("path is not a FACET record: %s", path)
 	}
-	rec, err := LoadRecord(path, parts[0])
+	// A saved extension file is validated as part of its record: the record
+	// it extends is what the schema and every rule below apply to.
+	if mainPath, suffix, ok := SplitExtensionPath(path); ok {
+		lintExtensionFile(reg, &rep, path, mainPath, suffix, read)
+		if _, err := read(mainPath); err != nil {
+			return finishValidateRecord(reg, rep), nil
+		}
+		path = mainPath
+	}
+	rec, err := reg.loadRecordFull(path, parts[0], read)
 	if err != nil {
 		return rep, err
 	}
@@ -206,6 +272,7 @@ func ValidateRecord(reg Registry, path string) (Report, error) {
 	}
 	if parts[0] == "features" {
 		one := []Record{rec}
+		lintMisplacedFields(reg, &rep, rec)
 		lintSizing(reg, &rep, one)
 		lintKnowledge(reg, &rep, one)
 		lintExamples(reg, &rep, one)
@@ -269,13 +336,14 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 	var unread []unreadSource
 	counted := scanOpts
 	counted.unread = &unread
-	scanned, walked, err := ScanWithFiles(reg.Root, counted)
+	scanned, surfaceRefs, walked, err := ScanWithSurfaces(reg.Root, counted)
 	if err != nil {
 		return rep, err
 	}
 	for _, u := range unread {
 		rep.unread = append(rep.unread, unreadGap(reg, u))
 	}
+	surfaceRefs = resolveOpaqueSurfaceRefs(reg, &rep, surfaceRefs, opts)
 
 	// A tag naming another registry is that registry's business, not this one's.
 	// It still has to name a registry that exists — see lintRegistryRefs.
@@ -287,6 +355,12 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 	}
 	byID := AnchorsByID(anchors)
 	rep.Checked.Anchors = len(anchors)
+	var surfaces []SurfaceRef
+	for _, s := range surfaceRefs {
+		if s.BelongsTo(reg.Name) {
+			surfaces = append(surfaces, s)
+		}
+	}
 	if reg.Name != "" {
 		rep.Checked.Registries = []string{reg.Name}
 	}
@@ -334,10 +408,18 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 		}
 	}
 
+	if !opts.Skip[CheckRecordExtensions] {
+		if err := lintRecordExtensions(reg, &rep, features); err != nil {
+			return rep, err
+		}
+	}
 	if !opts.Skip["schema"] {
 		if err := lintSchema(reg, &rep, opts); err != nil {
 			return rep, err
 		}
+	}
+	if !opts.Skip[CheckSchemaCopies] {
+		lintSchemaCopies(reg, &rep)
 	}
 	if !opts.Skip["orphan-ids"] {
 		lintOrphanIDs(reg, &rep, byID, opts)
@@ -399,7 +481,9 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 		lintBrokenLinks(reg, &rep)
 	}
 	if !opts.Skip["superseded-by"] {
-		lintSupersededBy(reg, &rep, features, byID)
+		// A UI element still presenting a replaced feature is the same leftover
+		// as code still implementing it, so its file counts here too.
+		lintSupersededBy(reg, &rep, features, withSurfacePaths(byID, surfaces))
 	}
 	if !opts.Skip["anchor-roles"] {
 		lintAnchorRoles(reg, &rep, features, byID)
@@ -422,11 +506,17 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 		// out.
 		lintCreatedAt(reg, &rep, features, byID, FirstAdded(reg.Root))
 	}
+	if !opts.Skip[CheckOwnerUnknown] {
+		lintOwnerUnknown(reg, &rep, features)
+	}
 	if !opts.Skip["no-scenarios"] {
 		lintNoScenarios(reg, &rep, features, byID)
 	}
 	if !opts.Skip["anchor-proves"] {
 		lintAnchorProves(reg, &rep, features, byID)
+	}
+	if !opts.Skip["surface-refs"] || !opts.Skip[CheckSurfaceRefsTested] {
+		lintSurfaceRefs(reg, &rep, features, surfaceRefs, opts)
 	}
 	if opts.provesAnchoredEnabled() {
 		lintProvesAnchored(reg, &rep, features)
@@ -439,11 +529,24 @@ func lint(reg Registry, opts LintOptions) (Report, error) {
 			lintEnumDivergence(reg, &rep, entities)
 		}
 	}
-	if !opts.Skip["unanchored-hotspots"] {
-		lintUnanchoredHotspots(reg, &rep, walked, opts.IsTestPath)
-	}
-	if !opts.Skip["undocumented-directories"] {
-		lintUndocumentedDirectories(reg, &rep, walked, opts.IsTestPath)
+	// A declared policy replaces the neighbourhood heuristics: once the
+	// project has said where anchors belong, a guess from the neighbours adds
+	// only duplicates inside the required area and noise in the exempt one.
+	if opts.Anchors.Declared() {
+		if !opts.Skip[CheckMissingAnchors] {
+			required, hits := lintMissingAnchors(reg, &rep, walked, *opts.Anchors, opts.IsTestPath)
+			cov := CoverageOf(required)
+			rep.Checked.AnchorCoverage = &cov
+			rep.anchorRequired = required
+			rep.anchorHits = hits
+		}
+	} else {
+		if !opts.Skip["unanchored-hotspots"] {
+			lintUnanchoredHotspots(reg, &rep, walked, opts.IsTestPath)
+		}
+		if !opts.Skip["undocumented-directories"] {
+			lintUndocumentedDirectories(reg, &rep, walked, opts.IsTestPath)
+		}
 	}
 	if !opts.Skip["error-codes"] {
 		if err := lintErrorCodeCollisions(reg, &rep, features, opts.ErrorCodePattern); err != nil {
@@ -528,6 +631,9 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 	if opts.ErrorCodePattern == "" {
 		opts.ErrorCodePattern = cfg.ErrorCodePattern()
 	}
+	if opts.Anchors == nil {
+		opts.Anchors = cfg.AnchorPolicy()
+	}
 
 	known := map[string]bool{}
 	for _, reg := range registries {
@@ -557,6 +663,12 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 	set := RegistrySet(registries)
 	shared := func(rel string) bool { return len(set.Claimants(rel)) > 1 }
 
+	opts.surfaceMaps = make(map[string]loadedSurfaceMap, len(registries))
+	for _, reg := range registries {
+		mapping, err := reg.LoadSurfaceMap()
+		opts.surfaceMaps[reg.Name] = loadedSurfaceMap{mapping, err}
+	}
+
 	// One comparison for the whole project, as 'facet drift' makes it: every
 	// registry reads the same change set rather than asking git again.
 	if opts.Changes == nil && !opts.Skip["lost-anchors"] {
@@ -578,7 +690,7 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 			Check:    "config",
 			Path:     registries[0].Rel(cfg.Path),
 			Message:  problem,
-			Hint:     "correct the rule name in " + ConfigName + "; until then the entry is ignored",
+			Hint:     "correct the entry in " + ConfigName + "; until then it is ignored as a whole",
 		})
 	}
 	if !opts.Skip["conventions"] {
@@ -586,6 +698,8 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 	}
 
 	linted := map[string]Report{}
+	anchorHits := map[string]int{}
+	var anchorRequired map[string]bool
 	for _, reg := range registries {
 		if opts.Registry != "" && reg.Name != opts.Registry {
 			continue
@@ -611,6 +725,28 @@ func LintAll(root string, opts LintOptions) (Report, error) {
 		combined.Checked.Records += rep.Checked.Records
 		combined.Checked.Anchors += rep.Checked.Anchors
 		combined.Checked.Registries = append(combined.Checked.Registries, rep.Checked.Registries...)
+		if rep.Checked.AnchorCoverage != nil {
+			// A union, not a sum: registries sharing a directory, or one that
+			// declares no sources and so scans everything, see the same file.
+			if anchorRequired == nil {
+				anchorRequired = map[string]bool{}
+			}
+			for rel, anchored := range rep.anchorRequired {
+				anchorRequired[rel] = anchorRequired[rel] || anchored
+			}
+			for p, n := range rep.anchorHits {
+				anchorHits[p] += n
+			}
+		}
+	}
+	if anchorRequired != nil {
+		cov := CoverageOf(anchorRequired)
+		combined.Checked.AnchorCoverage = &cov
+	}
+	// Judged over every registry: a pattern may select only one product's
+	// files, and only a full run can tell that it selects none at all.
+	if opts.Registry == "" && anchorRequired != nil {
+		lintUnmatchedAnchorPatterns(&combined, registries[0].Rel(cfg.Path), *opts.Anchors, anchorHits)
 	}
 
 	combined.Findings = dedupeProjectFindings(combined.Findings)
@@ -664,8 +800,12 @@ func dedupeProjectFindings(findings []Finding) []Finding {
 	seen := map[string]bool{}
 	out := findings[:0]
 	for _, f := range findings {
-		if f.Check == "registry-refs" || (f.Check == "spec-conformance" && f.ID == "") {
+		if f.Check == "registry-refs" || f.Check == CheckMissingAnchors || f.Check == CheckSchemaCopies || (f.Check == "spec-conformance" && f.ID == "") || isProjectSurfaceFinding(f) {
 			key := f.Check + "\x00" + f.ID + "\x00" + f.Path
+			if f.Check == "surface-refs" {
+				// One file carries many attributes; each is its own finding.
+				key += "\x00" + fmt.Sprint(f.Line) + "\x00" + f.Message
+			}
 			if seen[key] {
 				continue
 			}

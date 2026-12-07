@@ -75,22 +75,6 @@ verification:
     - id: "release/specification_test.go::TestSpecificationAgreementRefusesADifferentEdition"
       proves:
         - the-reported-specification-is-the-edition-beside-the-build
-knowledge:
-  prerequisite_knowledge:
-    question: "What must a reader know first?"
-    answer: "Product releases, specification editions, record schemas and the native product protocol have independent version lines. The public Core source declares specification edition 0.1.0; release/core-version.json and the specification header in the same source tree must agree."
-  not_for:
-    question: "What does this not establish?"
-    answer: Identity metadata is not a signature or an update decision. Existing release tags and installer behavior are unchanged.
-  discoverability:
-    question: "Where is this available?"
-    answer: "Run facet version for a readable identity or facet version --json for provenance and format compatibility. Both also report the install origin of the running executable; that belongs to delivery/distribution/install-origin, and the project pin to delivery/distribution/core-pin, not to the build identity."
-  common_pitfalls:
-    question: "What can be misread?"
-    answer: An explicit version stamp alone does not identify the distribution. Unidentified provenance and a null dirty state mean the build did not establish those facts.
-  success_signal:
-    question: "How can the result be recognized?"
-    answer: "The output separates the Core product version from its supported specification, schemas and product protocol. The reported specification is the edition of the specification document in the same source tree."
 lineage:
   owner:
     team: facet-framework

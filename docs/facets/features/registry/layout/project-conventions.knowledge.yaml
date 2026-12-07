@@ -1,0 +1,42 @@
+schema_version: "0.1"
+extends: registry/layout/project-conventions
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a place for a rule that has to hold. Nothing reads the document's
+      contents, so a rule written only there is followed by whoever reads it and
+      enforced by nobody. A rule that has to hold belongs in validated
+      configuration or a lint check.
+
+      Not a decision log. A decision with alternatives and drawbacks that
+      outlives one sentence belongs in an ADR, which the document links to
+      rather than repeats.
+
+      Not a permission. It cannot allow a push, an approval or a merge, and an
+      agent that reads it as one is reading it wrong.
+  discoverability:
+    question: "Where does the user enter this flow in the product?"
+    answer: |
+      FACET-CONVENTIONS.md at the repository root, or the 'conventions' key in
+      .facetrc.yaml (top level, or per registry). 'facet conventions' prints
+      the effective document for each registry, and the session hook names it
+      at session start and before compaction.
+    derive_from:
+      - anchors
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Reasoned from the design, not observed in use:
+
+      Expecting a registry override to add to the shared document. It replaces
+      it. A registry that wants the shared rules plus its own has to say so in
+      its own document, for example by linking the shared one.
+
+      Expecting a declared path that does not exist to fall back to
+      FACET-CONVENTIONS.md. It does not: the declaration stays effective and
+      lint reports it, so a typo cannot quietly select a different document.
+  success_signal:
+    question: "How does the user know it worked?"

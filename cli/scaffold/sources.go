@@ -73,12 +73,32 @@ const facetIgnore = `# Files FACET never needs to read.
 #   *.png
 `
 
-// The published project workflow. A source tree that keeps the files it
-// publishes in an overlay directory holds it there, and then its own
-// .github/workflows/facet-lint.yml is that tree's CI rather than the one a
-// project gets; a published tree holds it at the usual place.
+// projectConfig is the project configuration a new project starts with.
+const projectConfig = ".facetrc.yaml"
+
+// @facet: registry/layout/record-extensions
+// @facet-role: related
+//
+// defaultProjectConfig splits records into a main record and extension
+// files, so an agent reading a record gets the behaviour contract and the
+// rest on request. Every field stays readable through the tools either way.
+const defaultProjectConfig = `schema_version: "0.1"
+# Record extensions: for each suffix, the record fields that live in
+# <id>.<suffix>.yaml next to the main record <id>.yaml. Fields the record
+# schema requires always stay in the main record. 'facet extensions apply'
+# moves fields after a change here.
+extensions:
+  media: [media, contract.scenarios.media]
+  knowledge: [knowledge]
+  provenance: [authorship, metadata]
+  defects: [defects]
+`
+
+// The project workflow comes from workflowSource, not from the tree's own
+// .github/workflows/facet-lint.yml, which carries a branches-ignore filter a
+// project's workflow must not have. The two differ only in that filter.
 const (
-	overlayDir     = "facet-framework/core"
+	workflowSource = "cli/scaffold/facet-lint.yml"
 	workflowPath   = ".github/workflows/facet-lint.yml"
 	dispatcherPath = "bin/facet"
 	specPath       = "docs/framework/FACET.md"
@@ -121,14 +141,9 @@ func Sources(root string) ([]Source, error) {
 	out = append(out, Source{Path: DispatcherCopy, From: dispatcherPath, Strip: stripIndented})
 
 	out = append(out, Source{Path: ".facetignore", Literal: []byte(facetIgnore)})
+	out = append(out, Source{Path: projectConfig, Literal: []byte(defaultProjectConfig)})
 
-	workflow := workflowPath
-	if info, err := os.Stat(filepath.Join(root, overlayDir)); err == nil && info.IsDir() {
-		// With an overlay present, the tree's own workflow is not the
-		// published one; a missing overlay copy is an error, never a fallback.
-		workflow = path.Join(overlayDir, workflowPath)
-	}
-	out = append(out, Source{Path: workflowPath, From: workflow})
+	out = append(out, Source{Path: workflowPath, From: workflowSource})
 	return out, nil
 }
 

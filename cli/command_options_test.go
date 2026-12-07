@@ -143,8 +143,8 @@ func TestCommandVersionsRemainLocalToEachTree(t *testing.T) {
 // names no package of this tree admits nothing. "scaffold" is the payload
 // 'facet init' writes, which carries Core files only.
 var coreCommandModulePackages = map[string]bool{
-	"atlaslauncher": true, "cli": true, "corpus": true, "docsite": true, "facet": true, "filelock": true,
-	"integrations": true, "productplugin": true, "rag": true, "registry": true,
+	"atlaslauncher": true, "cli": true, "coreupdate": true, "corpus": true, "docsite": true, "facet": true, "filelock": true,
+	"integrations": true, "lockdir": true, "productplugin": true, "rag": true, "registry": true,
 	"release": true, "remote": true, "scaffold": true, "schema": true, "sourceview": true, "spec": true,
 }
 

@@ -6,7 +6,42 @@
         "mcp",
         "--root",
         "."
-      ]
+      ],
+      "tools": {
+        "feature_find": {
+          "approval_mode": "approve"
+        },
+        "feature_get": {
+          "approval_mode": "approve"
+        },
+        "read_facet": {
+          "approval_mode": "approve"
+        },
+        "anchor_resolve": {
+          "approval_mode": "approve"
+        },
+        "anchor_list": {
+          "approval_mode": "approve"
+        },
+        "rag_query": {
+          "approval_mode": "approve"
+        },
+        "source_view_get": {
+          "approval_mode": "approve"
+        },
+        "glossary_get": {
+          "approval_mode": "approve"
+        },
+        "glossary_list": {
+          "approval_mode": "approve"
+        },
+        "scenario_upsert": {
+          "approval_mode": "approve"
+        },
+        "verification_add": {
+          "approval_mode": "approve"
+        }
+      }
     }
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: authoring
-description: Write or update a FACET record — feature, assumption, policy or data entity. Covers intent, contract scenarios, verification, observation, knowledge, and lineage, and decides which of the four types a change actually needs. Use when adding or changing a named product capability in a project that uses FACET, when a record needs updating because behaviour changed, when something is relied on but not verified here (an assumption), when a rule binds several features (a policy), or when the user asks to document a feature, create a facet record, or fill in a Knowledge slot.
+description: Write or update a FACET record — feature, assumption, policy or data entity. Covers intent, contract scenarios, verification, observation, knowledge, and lineage, and decides which of the four types a change actually needs. Use when a new record or record type is needed: a named product capability no record covers yet, something is relied on but not verified here (an assumption), when a rule binds several features (a policy), or when the user asks to document a feature, create a facet record, or fill in a Knowledge slot. Also use it to change an existing record's lifecycle (planned to active, deprecated, superseded_by), to remove a scenario or a verification entry, or to edit its intent or knowledge. Not needed to add or change a scenario or a test reference: use the MCP tools scenario_upsert and verification_add, following the guide in the session context.
 ---
 
 Resolve relative resource paths below from this SKILL.md directory, not the
@@ -8,8 +8,19 @@ project working directory. Install the whole plugin to retain those resources.
 
 # Author a FACET record
 
-The canonical guide is `../../docs/AUTHORING.md`. Read it before
-writing anything — this skill only covers how to apply it in a live session.
+Adding or changing a scenario or a test reference in an existing record needs
+neither this skill nor the guide: use the MCP tools `scenario_upsert` and
+`verification_add`, which validate before they write. Lifecycle changes
+(planned to active, deprecated, superseded_by), removing a scenario or a
+verification entry, and edits to intent or knowledge follow this skill.
+
+**Updating an existing record: do not read the long guide.** Use the short
+guide in the session context ("Adjusting an existing record") and the MCP tools
+`scenario_upsert` and `verification_add`. For a lifecycle change, a removal or
+an edit of intent or knowledge, read only the part of this skill that names it.
+Read `../../docs/AUTHORING.md` only for a **new record or a new record type**,
+before writing it; this skill only covers how to apply that guide in a live
+session. The canonical guide is `../../docs/AUTHORING.md`.
 
 The full specification, if you need to settle a question the guide does not
 answer, is `../../docs/framework/FACET.md`.
@@ -134,8 +145,10 @@ independently per product. Different features require different ids. See
 `schema_version`, `id`, `intent.summary`, `contract.scenarios`,
 `lineage.owner.team`, `lineage.created_at`, and exactly one of `lifecycle` or
 `variants`. A planned draft may have `scenarios: []`; it is not a completed
-contract. If the owner is unknown, leave it unresolved rather than fabricating
-a team, and report that the draft cannot yet validate.
+contract. If the owner is unknown, write `team: null` under `lineage.owner` (keep both
+keys) rather than fabricating a team, and name the missing owner in the
+handover. The schema accepts it and `facet lint` reports only an
+`owner-unknown` warning.
 
 **Say when a scenario's data does not exist yet — in the field, not in prose.**
 If the surface ships and renders its empty state because the store behind it has
@@ -235,11 +248,17 @@ from failure. Every example row must satisfy all of its scenario's `Given`
 preconditions. Compare related scenarios so identical conditions do not promise
 contradictory results.
 
-**Decisions.** Record each design or architecture decision as a decision
-record in the ADR directory (`docs/adr` unless `.facetrc.yaml` sets
-`adr.directory`): its context, the decision and the reason for it. List the
-file in `intent.decision_records` of every record it shapes. The record keeps
-the summary; the decision record keeps the reasoning.
+**Decisions.** Write a decision record only when at least two real
+alternatives were weighed and the choice binds future work. Put it in the ADR
+directory (`docs/adr` unless `.facetrc.yaml` sets `adr.directory`) with its
+context, the decision and the reason for it, and list the file in
+`intent.decision_records` of every record it shapes. The record keeps the
+summary; the decision record keeps the reasoning. A bug fix that restores
+intended behaviour, a refactor without a new rule, or a single edge-case
+scenario needs none.
+
+**Anchors.** Place `@facet:` anchors only on code this change implements.
+Never anchor untouched code as a side task.
 
 Choose the vocabulary of the actual product surface. A unit test asserting
 `access_until == period_end` can prove that access continues until the paid
@@ -361,15 +380,31 @@ the handover rather than turning the record into an investigation transcript.
 Use exactly one lifecycle representation. `planned` is for an unimplemented
 feature; promote it to `active` with its `@facet:` anchor in the same change.
 Existing variant registries use their per-variant lifecycle map. Resolve
-`owner.team` from explicit ownership evidence; if unavailable, leave it unknown
-and report the missing required field.
+`owner.team` from explicit ownership evidence; if unavailable, write
+`team: null` (never a guessed name) and report the missing owner.
+
+### Record extensions
+
+If `.facetrc.yaml` declares `extensions`, a record is split into its main
+record `<id>.yaml` and `<id>.<suffix>.yaml` files next to it. Write each field
+into the file the configuration names; required fields (`schema_version`, `id`,
+`intent`, `contract`, `lineage`, scenario `id` and `statement`) always stay in
+the main record. An extension holds `schema_version`, `extends: <record id>`
+and only its configured fields; per-scenario fields sit under
+`contract.scenarios` with the scenario `id`. `facet extensions apply` moves
+fields after a configuration change; `facet lint` names a misplaced field's
+file. Read tools return the main record unless `include` names a suffix.
 
 ## Changing an existing record
 
 A behaviour change updates the record in the same change, not in a follow-up
-(FACET spec §12.1). Check specifically whether the change invalidates a
-populated Knowledge answer — if it does, that answer is now wrong and the owner
-must revise it. Flag it; do not silently rewrite it.
+(FACET spec §12.1). Check specifically whether the change makes a populated
+Knowledge answer wrong: a limit, a name, a step or an effect the answer states.
+If it does, correct that fact in the same change, in the file that holds the
+answer, from the code you changed, and name the correction in your handover.
+Leave the rest of the answer as it is. Only when the code cannot tell you the
+right answer, leave the answer unchanged and name it as missing owner input
+outside the YAML.
 
 Refactors that preserve behaviour need no record edit, only anchor updates if
 files moved.

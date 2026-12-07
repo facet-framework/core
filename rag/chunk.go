@@ -69,9 +69,29 @@ func recordChunks(reg facet.Registry, rec facet.Record, multi bool) []Chunk {
 	summary := firstLine(rec.Intent())
 	path := reg.Rel(rec.Path)
 
+	// Each facet is indexed from the file that holds it: the main record, or
+	// the extension the project's configuration places it in. Per-scenario
+	// fields an extension adds are indexed as that extension's contract.
+	type source struct {
+		suffix, path string
+		fields       map[string]any
+	}
+	sources := []source{{"", path, rec.MainFields()}}
+	for _, ext := range rec.Extensions {
+		sources = append(sources, source{ext.Suffix, reg.Rel(ext.Path), ext.Fields})
+	}
+	var out []Chunk
+	for _, src := range sources {
+		out = append(out, facetChunks(reg, rec, name, summary, src.suffix, src.path, src.fields)...)
+	}
+	return out
+}
+
+// facetChunks slices the facets one file of a record holds.
+func facetChunks(reg facet.Registry, rec facet.Record, name, summary, suffix, path string, fields map[string]any) []Chunk {
 	var out []Chunk
 	for _, facetName := range RecordFacets {
-		value, ok := rec.Fields[facetName]
+		value, ok := fields[facetName]
 		if !ok || value == nil {
 			continue
 		}
@@ -85,19 +105,23 @@ func recordChunks(reg facet.Registry, rec facet.Record, multi bool) []Chunk {
 
 		for part, text := range split(head, body) {
 			id := fmt.Sprintf("%s#%s", name, facetName)
+			if suffix != "" {
+				id = fmt.Sprintf("%s#%s.%s", name, suffix, facetName)
+			}
 			if part > 0 {
 				id = fmt.Sprintf("%s/%d", id, part)
 			}
 			out = append(out, Chunk{
-				ID:       id,
-				Registry: reg.Name,
-				Feature:  rec.ID,
-				Kind:     "record",
-				Facet:    facetName,
-				Path:     path,
-				Part:     part,
-				Title:    title,
-				Text:     text,
+				ID:        id,
+				Registry:  reg.Name,
+				Feature:   rec.ID,
+				Kind:      "record",
+				Facet:     facetName,
+				Extension: suffix,
+				Path:      path,
+				Part:      part,
+				Title:     title,
+				Text:      text,
 			})
 		}
 	}

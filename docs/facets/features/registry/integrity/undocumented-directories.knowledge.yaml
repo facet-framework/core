@@ -1,0 +1,69 @@
+schema_version: "0.1"
+extends: registry/integrity/undocumented-directories
+knowledge:
+  not_for:
+    question: "When is this the wrong tool for the job?"
+    answer: |
+      Not a coverage figure. It does not say how well documented a directory
+      is; it says that nobody has begun, which is a different and much
+      cheaper question.
+
+      Not for a project that declares anchors.required. The declaration says
+      where anchors belong, so this check does not run beside it;
+      registry/integrity/declared-anchor-coverage reports the gaps instead.
+
+      Not `unanchored-hotspots`. That asks about one file among documented
+      neighbours and answers it well. This asks about the neighbourhood
+      itself, which is the case that one cannot see.
+
+      Not an error. A directory may be undocumented on purpose, and the
+      warning is a question rather than a verdict.
+  common_pitfalls:
+    question: "What mistakes do users typically make?"
+    answer: |
+      Measuring anchored share with `grep -c '@facet:'`. A source file can
+      mention the tag inside a string — a help text or error message that
+      explains anchors, for example — and a substring match reads that as an
+      anchor.
+      The scan counts only what it recognises as one.
+
+      Silencing this by anchoring one file in the directory. That is exactly
+      what takes it out of this check, and it is the right move only if the
+      anchor is true.
+
+      Expecting it to see a language this project has never anchored. It
+      cannot: the file types are learned from the anchors that exist. That is
+      the same bargain unanchored-hotspots makes with its neighbourhood, and
+      one anchor anywhere in that language opens the eye.
+  success_signal:
+    question: "How does the user know it worked?"
+    answer: |
+      Once repository adoption meets the threshold, sufficiently large wholly
+      unanchored directories within the scan and adopted-file-type limits are
+      named here. Smaller directories and excluded file types are outside this
+      signal; the list gets shorter as eligible directories acquire anchors
+      rather than as thresholds are moved.
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      It exists because the check beside it cannot see its own blind spot.
+      `unanchored-hotspots` reports a file whose *neighbours* are documented,
+      and that neighbourhood rule is what keeps it silent in a project that has
+      not adopted FACET — a deliberate and good property, and the reason it can
+      run unconditionally. The cost sits at the other end: a directory where
+      nothing at all is anchored has no documented neighbours either, so the
+      larger the hole, the quieter that check becomes.
+
+      A wholly unanchored directory can stay invisible to the file-level
+      neighbourhood rule even when most source lines elsewhere in the repository
+      are anchored; repository-wide adoption supplies the context that directory
+      lacks.
+
+      The repository share takes the place of the neighbourhood. Below it, the
+      project has no practice to be inconsistent with and this says nothing;
+      above it, a directory with no anchor at all is a statement about that
+      directory rather than about the project.
+
+      Zero anchors and not "few" is the point. One anchor means somebody started
+      there, and what remains is the other check's question. Zero means nobody
+      did — and it is a threshold nobody has to tune.

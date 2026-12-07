@@ -10,6 +10,8 @@ package corpus
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,7 +30,12 @@ type Corpus struct {
 	Facetrc    string              `json:"facetrc"`
 	Index      string              `json:"index"`
 	Records    map[string]string   `json:"records"`
-	Scan       Scan                `json:"scan"`
+	// RecordExtensions holds each record's extension files verbatim: the
+	// outer key is the main record's path, as in Records, the inner key the
+	// extension suffix. Extension files never appear in Records. The
+	// placement configuration travels in Facetrc ('extensions').
+	RecordExtensions map[string]map[string]string `json:"recordExtensions,omitempty"`
+	Scan             Scan                         `json:"scan"`
 	// Taxonomy contains verbatim project taxonomy YAML. Empty means no
 	// taxonomy was declared, not a declared taxonomy with no domains.
 	Taxonomy string `json:"taxonomy,omitempty"`
@@ -84,7 +91,7 @@ type GlossaryGroup struct {
 
 // glossaryGroups puts facet.Grouped() into the shape the consumer receives.
 func glossaryGroups(reg facet.Registry) []GlossaryGroup {
-	g, err := facet.LoadGlossary(reg.GlossaryPath())
+	g, err := reg.ReadGlossary()
 	if err != nil {
 		return nil
 	}
@@ -124,9 +131,15 @@ type Scan struct {
 	UnanchoredFiles []ScannedFile       `json:"unanchoredFiles"`
 	Anchors         map[string][]Anchor `json:"anchors"`
 	OrphanAnchors   []Orphan            `json:"orphanAnchors"`
+	// Surfaces are the data-facet-ref attributes in this registry's markup:
+	// anchors of kind surface, which name the feature and scenarios a UI
+	// element presents. Kept apart from Anchors because they never say where
+	// a feature is implemented. A reference to an id without a record is
+	// listed too; whether it resolves is the consumer's join with Records.
+	Surfaces []Surface `json:"surfaces"`
 	// Drift is anchored source that changed while its record did not — the
 	// signal FACET spec 12.1 describes, and the same one the Stop hook reports.
-	Drift []facet.Drift `json:"drift"`
+	Drift []facet.Drift `json:"drift,omitzero"`
 	// DriftBaseline is what Drift and ReferenceChanges were measured against.
 	// It travels with them so the consumer can say "no review recorded" or
 	// "could not be determined" instead of presenting an empty list as
@@ -136,7 +149,7 @@ type Scan struct {
 	// ReferenceChanges are the implementation associations a deletion, a
 	// rename or a removed anchor moved or lost — including records whose
 	// source file is gone, which no current anchor can name any more.
-	ReferenceChanges []facet.ReferenceChange `json:"referenceChanges"`
+	ReferenceChanges []facet.ReferenceChange `json:"referenceChanges,omitzero"`
 	// LastChanged is the day of the newest commit that touched each record
 	// file and each anchored file, relative to the registry root. The consumer
 	// sorts what records say by it. Absent (nil, omitted) when there is no
@@ -160,6 +173,23 @@ type Anchor struct {
 	Role string `json:"role"`
 	// Excerpt is the first line of code below the tag — what the anchor points
 	// at, quoted rather than summarised.
+	Excerpt string `json:"excerpt,omitempty"`
+}
+
+// Surface is one data-facet-ref attribute, as the consumer draws it.
+type Surface struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	// Feature is the referenced feature id, without a registry prefix: the
+	// corpus is one registry's, and a reference naming another is not in it.
+	Feature string `json:"feature,omitempty"`
+	// Token is the public opaque identifier when the source uses one. Private
+	// mappings are left out of corpus exports.
+	Token string `json:"token,omitempty"`
+	// Scenarios are the scenario ids after '#', in written order; empty for a
+	// reference to the feature as a whole.
+	Scenarios []string `json:"scenarios"`
+	// Excerpt is the line carrying the attribute.
 	Excerpt string `json:"excerpt,omitempty"`
 }
 
@@ -226,16 +256,30 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	}
 
 	records := make(map[string]string, len(paths))
+	var extensions map[string]map[string]string
 	ids := make(map[string]bool, len(paths))
 	rels := make([]string, 0, len(paths))
 	for i, path := range paths {
-		data, err := os.ReadFile(path)
+		data, err := reg.ReadFile(path)
 		if err != nil {
 			return nil, err
 		}
 		rel := reg.Rel(path)
 		records[rel] = string(data)
 		rels = append(rels, rel)
+		for _, suffix := range reg.Extensions.Suffixes() {
+			ext, err := reg.ReadFile(facet.ExtensionPath(path, suffix))
+			if err != nil {
+				continue
+			}
+			if extensions == nil {
+				extensions = map[string]map[string]string{}
+			}
+			if extensions[rel] == nil {
+				extensions[rel] = map[string]string{}
+			}
+			extensions[rel][suffix] = string(ext)
+		}
 		if id := recordID(data); id != "" {
 			ids[id] = true
 		}
@@ -266,6 +310,15 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A private surface mapping is registry data, not source, and its path
+	// alone says that opaque tokens resolve somewhere.
+	kept := sources[:0]
+	for _, path := range sources {
+		if !reg.IsSurfaceMap(path) {
+			kept = append(kept, path)
+		}
+	}
+	sources = kept
 
 	// The last file rarely lands on the stride, and the final count is the one
 	// number this phase exists to produce.
@@ -297,8 +350,11 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	var unread []facet.MeasurementGap
 
 	for i, path := range sources {
-		data, err := os.ReadFile(path)
+		data, err := reg.ReadFile(path)
 		if err != nil {
+			if errors.Is(err, facet.ErrScopedReadBudget) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
 			// An unreadable file is not a reason to abandon the run.
 			unread = append(unread, facet.UnreadSource(reg.Name, corpusSourcePath(reg, path, identities)))
 			continue
@@ -333,6 +389,20 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 			} else {
 				orphans = append(orphans, Orphan{Path: entry.Path, Line: a.Line, ID: a.ID})
 			}
+		}
+
+		for _, s := range facet.ScanSurfaceContent(path, data) {
+			if s.Malformed() || !s.BelongsTo(reg.Name) {
+				continue
+			}
+			scan.Surfaces = append(scan.Surfaces, Surface{
+				Path:      corpusSourcePath(reg, path, identities),
+				Line:      s.Line,
+				Feature:   s.ID,
+				Token:     s.Token,
+				Scenarios: s.Scenarios,
+				Excerpt:   s.Excerpt,
+			})
 		}
 
 		file := ScannedFile{Path: corpusSourcePath(reg, path, identities), Loc: loc}
@@ -379,22 +449,27 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	if scan.OrphanAnchors == nil {
 		scan.OrphanAnchors = []Orphan{}
 	}
-
-	cs := facet.LoadSourceChangeSet(reg.Root, []facet.Registry{reg}, "")
-	scan.Drift, scan.ReferenceChanges = facet.RegistryDrift(&cs, reg, found, cs.FollowedRecords([]facet.Registry{reg}), ids)
-	scan.DriftBaseline = cs.Baseline
-	scan.DriftRepositories = cs.RepositoryBaselines()
-	if scan.Drift == nil {
-		scan.Drift = []facet.Drift{}
+	if scan.Surfaces == nil {
+		scan.Surfaces = []Surface{}
 	}
-	if scan.ReferenceChanges == nil {
-		scan.ReferenceChanges = []facet.ReferenceChange{}
+
+	if reg.ScopedConfig() == nil {
+		cs := facet.LoadSourceChangeSet(reg.Root, []facet.Registry{reg}, "")
+		scan.Drift, scan.ReferenceChanges = facet.RegistryDrift(&cs, reg, found, cs.FollowedRecords([]facet.Registry{reg}), ids)
+		scan.DriftBaseline = cs.Baseline
+		scan.DriftRepositories = cs.RepositoryBaselines()
+		if scan.Drift == nil {
+			scan.Drift = []facet.Drift{}
+		}
+		if scan.ReferenceChanges == nil {
+			scan.ReferenceChanges = []facet.ReferenceChange{}
+		}
 	}
 
 	// Last-change days for the files the consumer can name: every record and
 	// every anchored file. Restricted rather than the whole history, so the
 	// payload grows with the registry and not with the repository.
-	if all := facet.LastChanged(reg.Root); all != nil {
+	if all := lastChanged(reg); all != nil {
 		scan.LastChanged = map[string]string{}
 		for _, rel := range rels {
 			if day, ok := all[rel]; ok {
@@ -411,20 +486,26 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	if err := reg.ValidateSourceView(); err != nil {
 		return nil, err
 	}
-	corpus := &Corpus{SourceView: sourceViewSnapshot(reg, records), Facetrc: facetrc, Index: buildIndex(rels), Records: records, Scan: scan}
+	corpus := &Corpus{SourceView: sourceViewSnapshot(reg, records), Facetrc: facetrc, Index: buildIndex(rels), Records: records, RecordExtensions: extensions, Scan: scan}
 
-	if data, err := os.ReadFile(reg.TaxonomyPath()); err == nil {
+	if data, err := reg.ReadFile(reg.TaxonomyPath()); err == nil {
 		corpus.Taxonomy = string(data)
+	} else if errors.Is(err, facet.ErrScopedReadBudget) {
+		return nil, err
 	}
-	if data, err := os.ReadFile(reg.GlossaryPath()); err == nil {
+	if data, err := reg.ReadFile(reg.GlossaryPath()); err == nil {
 		corpus.Glossary = string(data)
 
 		corpus.GlossaryGroups = glossaryGroups(reg)
+	} else if errors.Is(err, facet.ErrScopedReadBudget) {
+		return nil, err
 	}
 	// Best-effort for the same reason as the two above: a section a linked
 	// product cannot build is left out rather than costing the rest of the
 	// corpus.
-	corpus.sections = buildSections(reg)
+	if reg.ScopedConfig() == nil {
+		corpus.sections = buildSections(reg)
+	}
 	// From what this run already read. Calibrate would walk the whole tree for
 	// anchors a second time, without progress and right after the consumer was
 	// told the count was finished — doubling the scan and turning the pause
@@ -436,6 +517,9 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 		}
 	}
 
+	if reg.ScopedConfig() != nil {
+		return corpus, nil
+	}
 	claimed, gaps := features, unread
 	if err != nil {
 		var missing []facet.MeasurementGap
@@ -448,9 +532,20 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	return corpus, nil
 }
 
+func lastChanged(reg facet.Registry) map[string]string {
+	if reg.ScopedConfig() != nil {
+		return nil
+	}
+	return facet.LastChanged(reg.Root)
+}
+
 // readConfig returns the project's .facetrc.yaml verbatim.
 func readConfig(reg facet.Registry) (string, error) {
-	data, err := os.ReadFile(facet.ConfigPath(reg.Root))
+	if reg.ScopedConfig() != nil {
+		data, err := reg.ReadFile(facet.ConfigPath(reg.Root))
+		return string(data), err
+	}
+	data, err := reg.ReadFile(facet.ConfigPath(reg.Root))
 	switch {
 	case err == nil:
 		return string(data), nil
@@ -477,13 +572,18 @@ func recordPaths(reg facet.Registry) ([]string, error) {
 	var paths []string
 	for _, category := range facet.Categories {
 		dir := reg.CategoryDir(category)
-		st, err := os.Stat(dir)
+		st, err := reg.StatReadPath(dir)
 		if err != nil || !st.IsDir() {
 			continue
 		}
-		err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		err = reg.WalkReadPath(dir, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
+			}
+			// Extension files (<stem>.<suffix>.yaml) belong to their record
+			// and travel in RecordExtensions, never as records.
+			if _, _, extension := facet.SplitExtensionPath(path); extension {
+				return nil
 			}
 			if !d.IsDir() && filepath.Ext(path) == ".yaml" {
 				paths = append(paths, path)
@@ -529,6 +629,9 @@ func recordID(data []byte) string {
 // measured progress denominator. Use NewSourceWalker so progress and anchor
 // scans agree, including hidden directories.
 func sourceFiles(reg facet.Registry, found func(int, string)) ([]string, error) {
+	if reg.ScopedConfig() != nil {
+		return scopedSourceFiles(reg, found)
+	}
 	if reg.SourceView != nil {
 		paths, _, err := enumerateSources(reg, found)
 		return paths, err

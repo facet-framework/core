@@ -110,41 +110,6 @@ verification:
     - id: "internal/docsite/site_test.go::TestPublicEvidenceIsolation"
       proves:
         - public-build-omits-internal-evidence
-knowledge:
-  prerequisite_knowledge:
-    question: "What do I need before building a site?"
-    answer: |
-      A FACET registry and a version-1 editorial JSON configuration declaring
-      topics, reader perspectives and cited source ids. Every article section needs
-      cited sources. Reference mode keeps the complete catalog accessible.
-  not_for:
-    question: "What does this pipeline leave to an editor?"
-    answer: |
-      The conservative composer creates seeds, not accepted product promises.
-      Missing Knowledge answers need upstream authoring. Customer groups,
-      cross-feature instructions and product diagrams need source-grounded
-      editorial decisions. Reader perspectives do not provide access control.
-  discoverability:
-    question: "Where do I start?"
-    answer: |
-      Use facet docs site inventory, plan, compose, build and check. The
-      docs-inventory, docs-plan, docs-write and docs-site skills coordinate
-      that workflow step by step.
-  common_pitfalls:
-    question: "What should an editor check before deployment?"
-    answer: |
-      Internal visibility includes selected source record fields and inventory. Review the
-      content and hosting access. Build to a new directory rather than
-      overwriting existing work. Declared test references do not assert passing
-      execution, and a current source lock does not establish prose correctness.
-  success_signal:
-    question: "How can I check the result?"
-    answer: |
-      Open index.html, search for a product question and inspect the complete feature
-      catalog. Changing perspective must not hide product features. The header theme
-      switch follows the system initially and remembers an explicit light/dark choice. Run
-      facet docs site check with the same configuration and output directory;
-      it succeeds when the captured inputs and rendered artifacts match.
 lineage:
   owner:
     team: facet-framework

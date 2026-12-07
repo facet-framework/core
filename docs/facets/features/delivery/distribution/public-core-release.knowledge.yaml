@@ -1,0 +1,37 @@
+schema_version: "0.1"
+extends: delivery/distribution/public-core-release
+knowledge:
+  prerequisite_knowledge:
+    question: "What must a maintainer know first?"
+    answer: |
+      The version is the first versioned heading of CHANGELOG.md; the plugin
+      manifests, bin/facet and README.md name the same version. The archives
+      come from delivery/distribution/core-release-packaging, run in the public
+      layout.
+  not_for:
+    question: "What does this not do?"
+    answer: |
+      A maintainer opens a pull request from release/<version> to main; the
+      owner approves and squash-merges it before this workflow runs.
+  discoverability:
+    question: "Where does a maintainer enter this?"
+    answer: |
+      .github/workflows/ci.yml and release.yml; locally,
+      sh scripts/release-version.sh current prints the version the tree
+      releases or names the file that disagrees.
+  common_pitfalls:
+    question: "What is easy to get wrong?"
+    answer: |
+      A release section still marked unreleased, a release branch whose
+      changelog has no entry, an environment not yet set up with reviewers,
+      administrator bypass off and a main-only branch policy, or a NOTICE
+      naming notices the tree does not ship: the release stops before
+      anything is tagged. Moving FACET_GO_VERSION without a new third-party
+      inventory collected with that Go stops licenses and every packaging run.
+  success_signal:
+    question: "How is success recognized?"
+    answer: |
+      ci-green is green on release/<version>, and after the merge a GitHub
+      release v<version> carries six archives, checksums.txt and
+      release-manifest.json with an attestation. The tag points to the
+      squash commit whose tree matches the approved pull request head.

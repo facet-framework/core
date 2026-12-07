@@ -3,11 +3,23 @@ package facet
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
-// lintDependencies reports a lineage reference that names a record the project
-// does not have.
+type recordReferenceField struct {
+	facet string
+	key   string
+}
+
+func (f recordReferenceField) path() string {
+	if f.facet == "" {
+		return f.key
+	}
+	return f.facet + "." + f.key
+}
+
+// lintDependencies checks that explicit record references resolve within the project.
 func lintDependencies(reg Registry, rep *Report, known map[string]bool) {
 	if known == nil {
 		known = knownIDs([]Registry{reg})
@@ -17,9 +29,26 @@ func lintDependencies(reg Registry, rep *Report, known map[string]bool) {
 		if err != nil {
 			continue
 		}
+		fields := []recordReferenceField{
+			{"lineage", "depends_on"},
+			{"lineage", "depended_on_by"},
+			{"lineage", "superseded_by"},
+		}
+		switch cat {
+		case "features":
+			fields = append(fields, recordReferenceField{"lineage", "related_assumptions"}, recordReferenceField{"lineage", "related_policies"})
+		case "assumptions":
+			fields = append(fields, recordReferenceField{"", "referenced_by"})
+		case "policies":
+			fields = append(fields, recordReferenceField{"scope", "governs_features"})
+		}
 		for _, rec := range recs {
-			for _, field := range []string{"depends_on", "depended_on_by", "superseded_by"} {
-				for _, id := range lineageIDs(rec, field) {
+			for _, field := range fields {
+				values := rec.Fields
+				if field.facet != "" {
+					values, _ = values[field.facet].(map[string]any)
+				}
+				for _, id := range referenceIDs(values[field.key]) {
 					if known[id] {
 						continue
 					}
@@ -28,8 +57,8 @@ func lintDependencies(reg Registry, rep *Report, known map[string]bool) {
 						Check:    "dependencies",
 						ID:       rec.ID,
 						Path:     reg.Rel(rec.Path),
-						Message:  fmt.Sprintf("lineage.%s names %q, which no record in this project has", field, id),
-						Hint:     "correct the id, write the record it names, or drop the reference — a dependency on nothing is not a dependency",
+						Message:  fmt.Sprintf("%s names %q, which no record in this project has", field.path(), id),
+						Hint:     "correct the id, write the record it names, or drop the reference",
 					})
 				}
 			}
@@ -37,20 +66,18 @@ func lintDependencies(reg Registry, rep *Report, known map[string]bool) {
 	}
 }
 
-// lineageIDs reads one field out of a record's lineage facet as a list of
-// ids. Most such fields (`depends_on`, `depended_on_by`) are already lists;
-// `superseded_by` is single-valued, so a bare string is wrapped into a
-// one-element list rather than requiring a second reader for the same check.
 func lineageIDs(rec Record, field string) []string {
-	lineage, ok := rec.Fields["lineage"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	switch raw := lineage[field].(type) {
+	lineage, _ := rec.Fields["lineage"].(map[string]any)
+	return slices.DeleteFunc(referenceIDs(lineage[field]), func(id string) bool { return id == "" })
+}
+
+// referenceIDs accepts lists and single-valued references such as superseded_by.
+func referenceIDs(value any) []string {
+	switch raw := value.(type) {
 	case []any:
 		var out []string
 		for _, item := range raw {
-			if s, ok := item.(string); ok && s != "" {
+			if s, ok := item.(string); ok {
 				out = append(out, s)
 			}
 		}

@@ -234,6 +234,17 @@ facet_source_files() {
   done | _drop_ignored
 }
 
+# The anchor scan filters its candidate list with awk (gitignore rules,
+# .facetignore, registries). Without awk those filters silently drop out and a
+# check would report PASS over a scan that did not do its job, so a missing awk
+# is an error whatever FACET_STRICT_DEPS says.
+facet_require_anchor_tools() {
+  command -v awk >/dev/null 2>&1 && return 0
+  echo "  ERROR: 'awk' is not installed, so the anchor scan cannot be performed and nothing was checked."
+  echo "FAIL: install awk (the anchor checks need it)."
+  return 1
+}
+
 # Convert a YAML file to JSON on stdout.
 
 facet_yaml_to_json() {

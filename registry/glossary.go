@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
 )
@@ -57,7 +58,7 @@ type Glossary struct {
 }
 
 // Configured reports whether the project declares a glossary at all. A project
-// without one behaves exactly as it did before — the same rule that governs the
+// without one gets no glossary checks — the same rule that governs the
 // variant map and the taxonomy, and the reason adoption is a decision rather
 // than a migration.
 func (g *Glossary) Configured() bool { return g != nil && len(g.Terms) > 0 }
@@ -70,18 +71,62 @@ func (r Registry) GlossaryPath() string {
 // LoadGlossary reads the deployment's terminology. A missing file is not an
 // error — it means the project has not declared one.
 func LoadGlossary(path string) (*Glossary, error) {
-	data, err := os.ReadFile(path)
+	return loadGlossaryWith(path, os.ReadFile)
+}
+
+// ReadGlossary reads the registry's glossary through its directory handle when scoped.
+func (r Registry) ReadGlossary() (*Glossary, error) {
+	return loadGlossaryWith(r.GlossaryPath(), r.ReadFile)
+}
+
+func loadGlossaryWith(path string, read func(string) ([]byte, error)) (*Glossary, error) {
+	data, err := read(path)
 	if os.IsNotExist(err) {
 		return &Glossary{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return parseGlossary(data)
+}
+
+// parseGlossary decodes glossary content already in memory.
+func parseGlossary(data []byte) (*Glossary, error) {
 	var g Glossary
 	if err := yaml.Unmarshal(data, &g); err != nil {
 		return nil, err
 	}
 	return &g, nil
+}
+
+// FrequentTerms ranks glossary entries by their occurrences in feature record
+// summaries and scenario statements. Equal counts retain glossary order.
+func (g *Glossary) FrequentTerms(records []Record, limit int) []GlossaryTerm {
+	if !g.Configured() || limit <= 0 {
+		return nil
+	}
+	terms := g.TermSet()
+	counts := make(map[string]int, len(terms))
+	for _, record := range records {
+		for _, field := range scannedProse(record) {
+			for _, match := range FindTerms(field.Text, terms) {
+				counts[match.Term]++
+			}
+		}
+	}
+	ranked := make([]GlossaryTerm, 0, len(terms))
+	seen := make(map[string]bool, len(terms))
+	for _, entry := range g.Terms {
+		entry.Term = strings.TrimSpace(entry.Term)
+		if entry.Term != "" && !seen[entry.Term] {
+			ranked = append(ranked, entry)
+			seen[entry.Term] = true
+		}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		return counts[ranked[i].Term] > counts[ranked[j].Term]
+	})
+	return ranked[:min(limit, len(ranked))]
 }
 
 // TermSet lists the distinct terms the glossary defines, sorted.
@@ -319,8 +364,10 @@ func FindTerms(text string, terms []string) []TermMatch {
 
 	var out []TermMatch
 	for i := 0; i < len(text); {
-		if !startsWord(text, i) {
-			i++
+		current, width := utf8.DecodeRuneInString(text[i:])
+		previous, _ := utf8.DecodeLastRuneInString(text[:i])
+		if !isWordRune(current) || isWordRune(previous) {
+			i += width
 			continue
 		}
 		matched := false
@@ -338,42 +385,20 @@ func FindTerms(text string, terms []string) []TermMatch {
 			break
 		}
 		if !matched {
-			i++
+			i += width
 		}
 	}
 	return out
 }
 
-// startsWord reports whether a match beginning at i would begin at a word
-// boundary — the byte at i opens a word, and nothing word-like precedes it.
-func startsWord(text string, i int) bool {
-	if !isWordByteAt(text, i) {
-		return false
-	}
-	return i == 0 || !isWordByteAt(text, i-1)
-}
-
 // endsWord reports whether a match ending at end stops at a word boundary.
 func endsWord(text string, end int) bool {
-	return end >= len(text) || !isWordByteAt(text, end)
-}
-
-// isWordByteAt reports whether the byte at i belongs to a word. Multi-byte
-// runes are word bytes throughout, which is what makes an umlaut inside a term
-// behave like the letter it is rather than like a boundary.
-func isWordByteAt(text string, i int) bool {
-	if i < 0 || i >= len(text) {
-		return false
-	}
-	b := text[i]
-	if b >= 0x80 {
-		return true
-	}
-	return isWordRune(rune(b))
+	next, _ := utf8.DecodeRuneInString(text[end:])
+	return !isWordRune(next)
 }
 
 func isWordRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '_'
 }
 
 // nearMissMinTermLen is the shortest term that gets an edit-distance
@@ -402,20 +427,23 @@ type nearMissJudge struct {
 	// comparison — the one this check exists for first.
 	lower map[string]string
 	memo  map[string]string
+	// inflections says which forms of a term are the term.
+	inflections nearMissInflections
 }
 
-func newNearMissJudge(terms []string) *nearMissJudge {
+func newNearMissJudge(terms []string, inflections nearMissInflections) *nearMissJudge {
 	j := &nearMissJudge{
-		exact: make(map[string]bool, len(terms)),
-		lower: map[string]string{},
-		memo:  map[string]string{},
+		inflections: inflections,
+		exact:       make(map[string]bool, len(terms)),
+		lower:       map[string]string{},
+		memo:        map[string]string{},
 	}
 	for _, term := range terms {
 		j.exact[term] = true
 		if key := strings.ToLower(term); j.lower[key] == "" {
 			j.lower[key] = term
 		}
-		if len(term) >= nearMissMinTermLen && !strings.ContainsAny(term, " \t") {
+		if utf8.RuneCountInString(term) >= nearMissMinTermLen && !strings.ContainsAny(term, " \t") {
 			j.singles = append(j.singles, term)
 		}
 	}
@@ -443,14 +471,20 @@ func (j *nearMissJudge) judge(word string) string {
 	}
 	// An inflection is correct usage rather than a typo, and a check that fires
 	// on correct usage is one people learn to switch off.
-	if j.isInflection(word) {
-		return ""
+	for _, term := range j.singles {
+		if j.inflections.isInflection(word, term) {
+			return ""
+		}
 	}
 	// The case-only comparison, which needs no neighbourhood: the same letters,
 	// written a way that links nowhere.
 	if term, ok := j.lower[strings.ToLower(word)]; ok {
 		return term
 	}
+	// A lower-case inflected form is deliberately not judged here: lower-case
+	// prose is full of derived words (recorded, ordering, classic) that share
+	// a term's letters, and reading them as case variants would flag correct
+	// prose. Only the plain lower-case term is a case variant, above.
 	if len(word) < nearMissMinTermLen {
 		return ""
 	}
@@ -477,11 +511,95 @@ func (j *nearMissJudge) judge(word string) string {
 	return best
 }
 
-// isInflection reports whether a word is a defined term with a regular English
-// plural on the end.
-func (j *nearMissJudge) isInflection(word string) bool {
-	for _, suffix := range []string{"s", "es"} {
-		if strings.HasSuffix(word, suffix) && j.exact[strings.TrimSuffix(word, suffix)] {
+// inflectionRule is one project-declared inflection: a term ending in Term may
+// appear ending in Word (bateau to bateaux is {"", "x"}; scenario to scenari is
+// {"o", "i"}).
+type inflectionRule struct {
+	Term string
+	Word string
+}
+
+// nearMissInflections says which forms of a term count as the term itself:
+// the built-in heuristic unless the project switched it off, plus the project's
+// own rules.
+type nearMissInflections struct {
+	Builtin bool
+	Rules   []inflectionRule
+}
+
+// defaultNearMissInflections is the built-in heuristic alone.
+func defaultNearMissInflections() nearMissInflections {
+	return nearMissInflections{Builtin: true}
+}
+
+// allLetters reports whether every rune is a letter. Tokens also carry digits
+// and underscores ("Record2"), and those are never an ending.
+func allLetters(runes []rune) bool {
+	for _, r := range runes {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// Limits of the language-neutral heuristic.
+const (
+	inflectionMaxSuffix   = 3 // longest ending added to, or replacing the end of, a term
+	inflectionMaxReplaced = 2 // most letters of a term's end a replacement may drop
+	inflectionMinStem     = 4 // letters a replacement must keep of the term
+	inflectionRuleStem    = 3 // letters a project rule must keep of the term
+)
+
+// isInflection reports whether word is an inflected form of term under the
+// given rules. Both are compared as written; the caller lower-cases both for
+// the case-variant comparison.
+//
+// The built-in heuristic knows no language. W is an inflection of T when
+//
+//	(a) W is T plus one to three letters, the first of which is not T's last
+//	    letter ("Classs", "Recordd" and "Consigneees" are doubled keystrokes,
+//	    not plurals), or
+//	(b) T and W share a stem P of at least four letters, T is P plus one or two
+//	    letters, W is P plus one to three letters, and W does not just extend
+//	    T (that is (a)'s business) or cut it short. This covers Criterion to
+//	    Criteria, Phenomenon to Phenomena and Analysis to Analyses.
+//
+// The trade-off, chosen deliberately: a rule this small hides some typos at the
+// end of a word, for example a last-letter substitution such as "Recorx" for
+// "Record". A language-specific rule belongs in lint.rules.glossary-near-miss.
+func (n nearMissInflections) isInflection(word, term string) bool {
+	w, t := []rune(word), []rune(term)
+	if len(t) < nearMissMinTermLen {
+		return false
+	}
+	if n.Builtin {
+		if len(w) > len(t) && len(w)-len(t) <= inflectionMaxSuffix &&
+			string(w[:len(t)]) == term && w[len(t)] != t[len(t)-1] && allLetters(w[len(t):]) {
+			return true
+		}
+		for drop := 1; drop <= inflectionMaxReplaced; drop++ {
+			stem := t[:len(t)-drop]
+			if len(stem) < inflectionMinStem || len(w) <= len(stem) ||
+				len(w)-len(stem) > inflectionMaxSuffix || string(w[:len(stem)]) != string(stem) {
+				continue
+			}
+			// A word that merely extends the term is (a)'s business, and one
+			// that merely cuts it short ("Consigne") is a typo, not a plural.
+			if !strings.HasPrefix(word, term) && !strings.HasPrefix(term, word) && allLetters(w[len(stem):]) {
+				return true
+			}
+		}
+	}
+	for _, rule := range n.Rules {
+		if rule.Term == "" && rule.Word == "" {
+			continue
+		}
+		if !strings.HasSuffix(term, rule.Term) || !strings.HasSuffix(word, rule.Word) {
+			continue
+		}
+		stem := strings.TrimSuffix(term, rule.Term)
+		if len([]rune(stem)) >= inflectionRuleStem && stem+rule.Word == word && word != term {
 			return true
 		}
 	}

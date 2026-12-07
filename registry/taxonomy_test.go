@@ -6,6 +6,7 @@ package facet
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,7 @@ func taxonomyProject(t *testing.T, id string, scenarios int, taxonomy string) Re
 
 	var body strings.Builder
 	for i := 0; i < scenarios; i++ {
-		body.WriteString("    - id: scenario-" + string(rune('a'+i)) + "\n")
+		body.WriteString("    - id: scenario-" + strconv.Itoa(i+1) + "\n")
 		body.WriteString("      statement: |\n")
 		body.WriteString("        Given a customer\n        When they act\n        Then something observable happens\n")
 	}
@@ -246,6 +247,110 @@ func TestSizingCeilingIsWarning(t *testing.T) {
 	}
 	if !strings.Contains(found[0].Message, "13") {
 		t.Fatalf("expected the message to give the count, got %q", found[0].Message)
+	}
+}
+
+// withLintRules writes a lint.rules block into the project's .facetrc.yaml and
+// opens the registry again, so it reads the setting.
+func withLintRules(t *testing.T, reg Registry, rules string) Registry {
+	t.Helper()
+	mustWrite(t, filepath.Join(reg.Root, ConfigName), "lint:\n  rules:\n"+rules)
+	return Open(reg.Root)
+}
+
+// withSizingCeiling sets the sizing check's max_scenarios the way ESLint sets a
+// rule's options: beside its severity, in one entry.
+func withSizingCeiling(t *testing.T, reg Registry, value string) Registry {
+	t.Helper()
+	return withLintRules(t, reg, "    sizing: [warning, {max_scenarios: "+value+"}]\n")
+}
+
+// A project that keeps larger records on purpose moves the ceiling; the
+// warning then starts one past it, and names the ceiling it applied.
+func TestSizingCeilingComesFromTheConfig(t *testing.T) {
+	for _, tc := range []struct {
+		scenarios int
+		warned    bool
+	}{{13, false}, {30, false}, {31, true}} {
+		reg := withSizingCeiling(t, taxonomyProject(t, "billing/invoice/list", tc.scenarios, ""), "30")
+		found := findingsFor(lintNoSchema(t, reg), "sizing")
+		if got := len(found) == 1; got != tc.warned || len(found) > 1 {
+			t.Fatalf("%d scenarios under a ceiling of 30: findings %+v, want warned=%v", tc.scenarios, found, tc.warned)
+		}
+		if tc.warned && !strings.Contains(found[0].Message, "more than 30") {
+			t.Fatalf("expected the message to name the ceiling, got %q", found[0].Message)
+		}
+	}
+}
+
+// The configured ceiling does not touch the floor: one scenario still warns.
+func TestSizingCeilingLeavesTheFloorAlone(t *testing.T) {
+	reg := withSizingCeiling(t, taxonomyProject(t, "billing/invoice/list", 1, ""), "30")
+	if found := findingsFor(lintNoSchema(t, reg), "sizing"); len(found) != 1 {
+		t.Fatalf("expected the single-scenario warning to stay, got %+v", found)
+	}
+}
+
+// Saving one record goes through ValidateRecord, not Lint; the hook and the
+// language server must not warn at 13 when the project allows 30.
+func TestSizingCeilingHoldsWhenOneRecordIsValidated(t *testing.T) {
+	reg := withSizingCeiling(t, taxonomyProject(t, "billing/invoice/list", 20, ""), "30")
+	rep, err := ValidateRecord(reg, filepath.Join(reg.RecordsDir, "features/billing/invoice/list.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found := findingsFor(rep, "sizing"); len(found) != 0 {
+		t.Fatalf("expected no sizing finding under a ceiling of 30, got %+v", found)
+	}
+}
+
+// The severity in the list form holds like the bare form: error raises the
+// over-ceiling finding, off stops the check, options or not.
+func TestSizingSeverityAndOptionsSitInOneEntry(t *testing.T) {
+	reg := withLintRules(t, taxonomyProject(t, "billing/invoice/list", 31, ""), "    sizing: [error, {max_scenarios: 30}]\n")
+	rep, err := LintAll(reg.Root, LintOptions{Skip: map[string]bool{"schema": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found := findingsFor(rep, "sizing"); len(found) != 1 || found[0].Severity != SeverityError {
+		t.Fatalf("expected one sizing error past a ceiling of 30, got %+v", found)
+	}
+	reg = withLintRules(t, reg, "    sizing: [off, {max_scenarios: 30}]\n")
+	if rep, err = LintAll(reg.Root, LintOptions{Skip: map[string]bool{"schema": true}}); err != nil {
+		t.Fatal(err)
+	}
+	if found := findingsFor(rep, "sizing"); len(found) != 0 {
+		t.Fatalf("expected sizing off, got %+v", found)
+	}
+}
+
+// An entry that cannot hold is named as a config error by the full lint and
+// ignored as a whole, so the built-in severity and ceiling of twelve apply.
+func TestABrokenRuleEntryIsAConfigErrorAndIgnored(t *testing.T) {
+	for _, tc := range []struct{ rules, says string }{
+		{"    sizing: [warning, {max_scenarios: 1}]\n", "max_scenarios must be a whole number of at least 2"},
+		{"    sizing: [warning, {max_scenario: 30}]\n", `unknown option "max_scenario" (known: max_scenarios)`},
+		{"    sizing: [error, {max_scenarios: 30}, extra]\n", "a list of 3 items is neither a severity nor [severity, {options}]"},
+		{"    sizing: [{max_scenarios: 30}]\n", "a list that does not start with the severity"},
+		{"    sizing: [loud, {max_scenarios: 30}]\n", `"loud" must be off, warning or error`},
+		{"    proves: [off, {}]\n", "the check takes no options, but a second list item is set"},
+		{"    proves: [error, {max_scenarios: 30}]\n", `lint.rules.proves: the check takes no options, but "max_scenarios" is set`},
+	} {
+		reg := withLintRules(t, taxonomyProject(t, "billing/invoice/list", 13, ""), tc.rules)
+		rep, err := LintAll(reg.Root, LintOptions{Skip: map[string]bool{"schema": true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := findingsFor(rep, "sizing"); len(found) != 1 || found[0].Severity != SeverityWarning || !strings.Contains(found[0].Message, "more than 12") {
+			t.Fatalf("%q: expected the built-in warning at 12, got %+v", tc.rules, found)
+		}
+		var named bool
+		for _, f := range findingsFor(rep, "config") {
+			named = named || (f.Severity == SeverityError && strings.Contains(f.Message, tc.says))
+		}
+		if !named {
+			t.Fatalf("%q: expected a config error saying %q, got %+v", tc.rules, tc.says, findingsFor(rep, "config"))
+		}
 	}
 }
 

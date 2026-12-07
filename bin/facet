@@ -10,7 +10,7 @@ set -e
 _facet_version_explicit=
 [ -z "${FACET_VERSION:-}" ] || _facet_version_explicit=1
 
-FACET_VERSION="${FACET_VERSION:-0.1.0-rc.6}"
+FACET_VERSION="${FACET_VERSION:-0.1.0-rc.7}"
 FACET_UPSTREAM_REPO="facet-framework/core"
 
 # A fork extends the source list rather than replacing it, because the common
@@ -335,7 +335,10 @@ SELF_REAL=$(cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)/$(basename -- "$0")
 # Walked by hand rather than with `command -v -a`, which dash (the /bin/sh of
 # Debian and Ubuntu) rejects as an illegal option. An empty entry means the
 # current directory, as it does for the shell's own lookup.
-_rest="$PATH:"
+# The update offer must select a cache install even if PATH already offers
+# the requested version from another distribution or install location.
+_rest=
+[ "${FACET_CACHE_ONLY:-}" = 1 ] || _rest="$PATH:"
 while [ -n "$_rest" ]; do
   _dir=${_rest%%:*}
   _rest=${_rest#*:}

@@ -1,0 +1,20 @@
+schema_version: "0.1"
+extends: registry/layout/recut-loss-detector
+knowledge:
+  prerequisite_knowledge:
+    question: "What must the user already understand to use this feature?"
+    answer: |
+      Splitting is done by hand or with a throwaway script, and both think in
+      scenarios — that is the unit you cut along, so contract and verification
+      sit in front of you the whole time. observation, lineage and defects
+      belong to no single scenario. A script iterating over scenarios never
+      passes them.
+
+      A split can lose an observation block or lineage edges even when all
+      scenarios survive and the resulting records pass lint; those omissions
+      therefore need a comparison against the original record.
+
+      This answers the one question the diff cannot: what stood in the old
+      record and stands in none of the new ones. It reports and does not gate —
+      dropping something on purpose is a decision, and a tool that refused it
+      would be answered by not running it.

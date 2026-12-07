@@ -86,6 +86,14 @@ func registryRecordHashes(reg Registry) (map[string]string, error) {
 			if e != nil {
 				return nil, e
 			}
+			// The record's extension files are part of what it says.
+			for _, ext := range record.Extensions {
+				extRaw, e := os.ReadFile(ext.Path)
+				if e != nil {
+					return nil, e
+				}
+				raw = append(append(raw, 0), extRaw...)
+			}
 			hashes[record.ID] = fmt.Sprintf("%x", sha256.Sum256(raw))
 		}
 	}

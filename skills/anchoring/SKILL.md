@@ -1,6 +1,6 @@
 ---
 name: anchoring
-description: "Place or fix @facet: and @facet-role: tags in source files so code links back to its FACET record, in the comment style of the file's language. Use when implementing a feature that has a FACET record, when promoting a record from planned to active, when the linter reports an orphan record or an unresolved anchor, or when moving code that carries anchors."
+description: "Place or fix @facet: and @facet-role: tags in source files so code links back to its FACET record, in the comment style of the file's language. Use when new source implements a feature that has no anchor in it yet, when promoting a record from planned to active, when the linter reports an orphan record or an unresolved anchor, or when moving code that carries anchors."
 ---
 
 Resolve relative resource paths below from this SKILL.md directory, not the
@@ -34,6 +34,10 @@ does not.
 - `data` — models, schema definitions, migrations.
 
 ## Placement
+
+Anchor only code this change implements. Never anchor untouched code as a
+side task: an anchor claims the code for a record, and a claim nobody checked
+is a wrong one waiting to be read.
 
 Immediately above the symbol that is the feature's entry point — the handler,
 service, core function, or the struct that owns it. Put it at the top of the

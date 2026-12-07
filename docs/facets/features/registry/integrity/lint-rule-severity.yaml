@@ -5,7 +5,9 @@ intent:
   summary: |
     Lets a project set the severity of single lint checks in .facetrc.yaml
     under lint.rules, as off, warning or error, so a check can be weakened or
-    switched off by a reviewed change instead of by turning CI off. The
+    switched off by a reviewed change instead of by turning CI off. A check
+    with options takes them in the same entry, as ESLint does:
+    [severity, {options}]. The
     setting is applied once, where findings are collected, so every check
     honours it, and it is one map for the whole project, not one per registry.
 contract:
@@ -39,6 +41,21 @@ contract:
         ignores the entry, while every other command ignores it silently,
         because a misspelt rule would otherwise change nothing and still look
         like one that holds, and a typo must not stop unrelated work
+    - id: severity-and-options-sit-in-one-entry
+      statement: |
+        Given lint.rules.sizing set to [error, {max_scenarios: 30}]
+        When 'facet lint' runs
+        Then the sizing check reports as an error and only past 30 scenarios,
+        because switching a check and changing its defaults belong in one
+        place rather than in two sections that can disagree
+    - id: a-broken-entry-is-ignored-as-a-whole
+      statement: |
+        Given a lint.rules entry of neither shape, or with an option the check
+        does not accept or a value it cannot take, or a second list item for a
+        check that takes no options, even an empty map
+        When 'facet lint' runs
+        Then it reports an error of the check config naming the entry, and the
+        check keeps its built-in severity and defaults
     - id: a-rule-reaches-every-registry
       statement: |
         Given a project with several registries and one lint.rules map
@@ -74,39 +91,26 @@ verification:
         - shared-claims-and-plugin-findings-follow-the-rules
         - skip-wins-for-one-run
   e2e_tests:
+    - id: cli/lint_rules_test.go::TestLintRulesSetSurfaceRefsTestedSeverity
+      proves:
+        - a-rule-sets-the-severity-of-a-check
+        - off-stops-the-check
+        - skip-wins-for-one-run
     - id: cli/lint_rules_test.go::TestLintReportsAnUnknownCheckNameAndOtherCommandsIgnoreIt
       proves:
         - an-unknown-check-or-severity-is-a-configuration-error
+    - id: registry/taxonomy_test.go::TestSizingSeverityAndOptionsSitInOneEntry
+      proves:
+        - severity-and-options-sit-in-one-entry
+    - id: registry/taxonomy_test.go::TestABrokenRuleEntryIsAConfigErrorAndIgnored
+      proves:
+        - a-broken-entry-is-ignored-as-a-whole
     - id: cli/lint_rules_test.go::TestWriteValidationFollowsLintRules
       proves:
         - the-write-hook-and-the-language-server-follow-the-rules
     - id: cli/lint_rules_test.go::TestLSPDiagnosticsFollowLintRules
       proves:
         - the-write-hook-and-the-language-server-follow-the-rules
-knowledge:
-  not_for:
-    question: "When is this the wrong tool for the job?"
-    answer: |
-      Not a per-registry or per-path switch. The map is project-wide; a check
-      that must stay quiet in one place is switched off for the whole project
-      or fixed there.
-
-      Not a replacement for --skip, which stays for a single run and wins over
-      the rule.
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Setting a check to warning to get a green build and never coming back.
-      A warning never fails a run, so nothing reminds anybody.
-
-      Use each check's exact name when configuring its severity.
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    answer: |
-      The lint.rules key of .facetrc.yaml; 'facet lint --help' lists the
-      check names and docs/REGISTRIES-GUIDE.md describes the key.
-    derive_from:
-      - anchors
 lineage:
   owner:
     team: facet-framework

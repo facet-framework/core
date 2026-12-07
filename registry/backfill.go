@@ -223,7 +223,7 @@ func Backfill(reg Registry, records []Record, anchors []Anchor, commits []Commit
 		if opts.DryRun {
 			continue
 		}
-		if err := writeDefects(rec.Path, append(rec.Fixes(), pending[id]...), rec.ExcludedCommits()); err != nil {
+		if err := writeDefects(reg, rec.Path, append(rec.Fixes(), pending[id]...), rec.ExcludedCommits()); err != nil {
 			return rep, fmt.Errorf("%s: %w", reg.Rel(rec.Path), err)
 		}
 	}
@@ -261,18 +261,22 @@ func dedupe(list []string) []string {
 	return out
 }
 
-// writeDefects rewrites one record's 'defects' block, leaving every other byte
-// of the file exactly as the author left it.
-func writeDefects(path string, fixes []Fix, excluded []Exclusion) error {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
+// writeDefects rewrites one record's 'defects' block in the file the
+// project's 'extensions' configuration places it in, leaving every other byte
+// of the record's files exactly as the author left it.
+func writeDefects(reg Registry, path string, fixes []Fix, excluded []Exclusion) error {
 	block := renderDefectsBlock(fixes, excluded)
 	if block == "" {
 		return nil
 	}
-	return writeFileAtomic(path, spliceTopLevelBlock(src, "defects", block))
+	if len(reg.Extensions) == 0 {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return writeFileAtomic(path, spliceTopLevelBlock(src, "defects", block))
+	}
+	return WriteRecordField(reg, path, "defects", block)
 }
 
 // renderDefectsBlock renders the whole block from the model.

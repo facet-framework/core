@@ -32,6 +32,16 @@ contract:
         is the backstop
       post_state:
         severity: warning
+    - id: the-ceiling-is-the-projects-to-move
+      statement: |
+        Given a project whose .facetrc.yaml sets
+        lint.rules.sizing to [warning, {max_scenarios: 30}]
+        When 'facet lint' runs, or a single record is validated on save
+        Then an active record with up to 30 scenarios gets no sizing warning
+        and one with 31 does, while a value below two or an unknown option is
+        reported as a config error and the default of twelve applies
+      post_state:
+        severity: warning
     - id: a-planned-record-is-never-sized
       statement: |
         Given a record at lifecycle 'planned'
@@ -119,80 +129,9 @@ verification:
       proves:
         - a-single-scenario-record-is-a-warning
         - a-far-oversized-record-is-a-warning
+        - the-ceiling-is-the-projects-to-move
         - a-planned-record-is-never-sized
         - the-zero-case-belongs-to-another-check
-knowledge:
-  prerequisite_knowledge:
-    question: "What must the user already understand to use this feature?"
-    answer: |
-      The sizing test (FACET §2.1.1) — in particular that a record is meant to
-      carry between two and nine scenarios, and that a count far outside that
-      usually means the record sits one level away from where it was written.
-
-      That scenario count, not record count, is the measure of how much a
-      registry actually asserts.
-
-      Every other check judges one record, which is why a registry of three
-      thousand records with one scenario each and a registry of thirty with
-      forty scenarios each both pass them clean — and they are the same product
-      documented two levels apart. Granularity is a property of the whole list
-      and invisible from inside any entry of it.
-
-      'facet calibrate' measures four things against the bands in FACET §11.4
-      and then says which level of the decomposition the registry has been
-      written at. The sentence is the deliverable: a table of numbers is read
-      once, a diagnosis gets pasted into a review.
-
-      Where a registry disagrees with itself the reading says so. A tail of one-
-      record capabilities can coexist with capabilities holding many records; a
-      bare count invites rewriting the part that works. The report counts thin
-      capabilities whose capability segment repeats the feature name, using the
-      implemented name comparison rather than guessing a proportion; name
-      similarity is evidence for review, not proof that two concepts are
-      identical.
-
-      The 'sizing' lint check covers the one gate of the sizing test a machine
-      can evaluate — the scenario count — because that is the only one that
-      catches a mis-sized record with no reviewer present.
-
-      One line of the report comes from elsewhere: the unanchored hotspots
-      (registry/integrity/unanchored-hotspots) are measured from the repository
-      rather than the registry, and are carried here because a reader asking
-      'what shape is this' is asking the same question.
-  not_for:
-    question: "When is this the wrong tool for the job?"
-    answer: |
-      Not a quality gate. It reports and never fails; a project whose shape is
-      genuinely unusual keeps its shape.
-
-      Not a per-record verdict. A record may exceed the band with reason, and
-      the warning is a question rather than a defect.
-
-      Not a coverage measure. It says nothing about whether the records are
-      true, only about how finely they were cut.
-  discoverability:
-    question: "Where does the user enter this flow in the product?"
-    answer: |
-      'facet calibrate', with --json for CI and other tools. The per-record half
-      arrives through 'facet lint' as the 'sizing' check, and on the save
-      through the plugin's write hook.
-    derive_from:
-      - anchors
-  common_pitfalls:
-    question: "What mistakes do users typically make?"
-    answer: |
-      Reading a high record count as thoroughness. Two registries documenting
-      one product at different granularities describe the same behaviour, so
-      the assertion count should barely move between them; where it does, the
-      difference is work that was never done.
-
-      Fixing a sizing warning by adding scenarios that restate the same
-      behaviour, rather than by asking whether the record is one level off.
-  success_signal:
-    question: "How does the user know it worked?"
-    answer: |
-      The reading line names a level rather than a number, and somebody can act
-      on it without opening a single record.
 lineage:
   owner:
     team: facet-framework
