@@ -2,6 +2,7 @@ package facet
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -63,6 +64,11 @@ func TestModelConfigLoadsDeclaredSections(t *testing.T) {
 		{"explicit ownership", "dmn:\n  directory: decisions\n  maintained_by: registry\nbpmn:\n  maintained_by: modeler\n  tool: Modeler A\n  url: https://example.com/models\n",
 			&ModelConfig{Directory: "decisions", MaintainedBy: "registry"},
 			&ModelConfig{Directory: "docs/bpmn", MaintainedBy: "modeler", Tool: "Modeler A", URL: "https://example.com/models"}, "decisions", "docs/bpmn"},
+		{"labelled directories inherit and override maintenance", "bpmn:\n  tool: Modeler A\n  url: https://example.com/models\n  directories:\n    - {label: Ordering, path: docs/bpmn/ordering}\n    - {label: Shipping, path: services/shipping, maintained_by: registry, tool: Modeler B}\n", nil,
+			&ModelConfig{MaintainedBy: "modeler", Tool: "Modeler A", URL: "https://example.com/models", Directories: []ModelDirectory{
+				{Label: "Ordering", Path: "docs/bpmn/ordering", MaintainedBy: "modeler", Tool: "Modeler A", URL: "https://example.com/models"},
+				{Label: "Shipping", Path: "services/shipping", MaintainedBy: "registry", Tool: "Modeler B", URL: "https://example.com/models"},
+			}}, "rules", "docs/bpmn/ordering"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := LoadConfig(project(t, tc.config))
@@ -71,7 +77,7 @@ func TestModelConfigLoadsDeclaredSections(t *testing.T) {
 			}
 			check := func(name string, got, want *ModelConfig) {
 				t.Helper()
-				if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+				if (got == nil) != (want == nil) || (got != nil && !reflect.DeepEqual(*got, *want)) {
 					t.Errorf("%s config = %+v, want %+v", name, got, want)
 				}
 			}
@@ -91,7 +97,13 @@ func TestModelConfigValidatesAgainstShippedSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, section := range []string{"dmn", "bpmn"} {
+	// Cases about modeler maintenance apply to the model sections only.
+	modelOnly := map[string]bool{
+		"modeler metadata": true, "registry maintenance": true, "invalid maintainer": true,
+		"insecure URL": true, "missing URL host": true, "invalid tool type": true,
+		"labelled directories": true, "invalid entry maintainer": true, "invalid entry URL": true,
+	}
+	for _, section := range []string{"dmn", "bpmn", "adr"} {
 		for _, tc := range []struct {
 			name, setting, field string
 		}{
@@ -105,11 +117,28 @@ func TestModelConfigValidatesAgainstShippedSchema(t *testing.T) {
 			{"missing URL host", "{url: 'https:///models'}", "url"},
 			{"invalid tool type", "{tool: 42}", ""},
 			{"unknown field", "{team: models}", ""},
+			{"labelled directories", "{directories: [{label: A, path: models/a}, {label: B, path: models/b, maintained_by: registry, tool: Other, url: 'https://example.com/b'}]}", ""},
+			{"invalid both forms", "{directory: models, directories: [{label: A, path: models/a}]}", "directory"},
+			{"invalid directory path", "{directories: [{label: A, path: ../a}]}", "directories[0].path"},
+			{"invalid missing label", "{directories: [{path: models/a}]}", "directories[0].label"},
+			{"duplicate label, refused on load only", "{directories: [{label: A, path: models/a}, {label: A, path: models/b}]}", "directories[1].label"},
+			{"duplicate path, refused on load only", "{directories: [{label: A, path: models/a}, {label: B, path: models/a}]}", "directories[1].path"},
+			{"invalid entry maintainer", "{directories: [{label: A, path: models/a, maintained_by: team}]}", "directories[0].maintained_by"},
+			{"invalid entry URL", "{directories: [{label: A, path: models/a, url: 'http://example.com'}]}", "directories[0].url"},
+			{"invalid empty list", "{directories: []}", ""},
+			{"invalid label with surrounding space", "{directories: [{label: 'A ', path: models/a}]}", "directories[0].label"},
+			{"plain labelled directories", "{directories: [{label: A, path: models/a}, {label: B, path: models/b}]}", ""},
 		} {
+			if section == "adr" && modelOnly[tc.name] {
+				continue
+			}
 			t.Run(section+"/"+tc.name, func(t *testing.T) {
 				path := ConfigPath(root)
 				writeFile(t, path, "schema_version: '0.1'\n"+section+": "+tc.setting+"\n")
-				wantInvalid := strings.HasPrefix(tc.name, "invalid") || tc.field != "" || tc.name == "unknown field"
+				// JSON Schema cannot require labels or paths to be unique across
+				// list entries, so the schema accepts those lists and the loader refuses them.
+				wantInvalid := (strings.HasPrefix(tc.name, "invalid") || tc.field != "" || tc.name == "unknown field") &&
+					!strings.HasSuffix(tc.name, "refused on load only")
 				if err := compiled.Validate(toJSONValue(loadYAMLFields(path))); (err != nil) != wantInvalid {
 					t.Errorf("schema error = %v, want invalid = %v", err, wantInvalid)
 				}

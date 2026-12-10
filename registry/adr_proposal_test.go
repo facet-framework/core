@@ -160,6 +160,49 @@ func TestADRProposalConfiguredDirectory(t *testing.T) {
 	}
 }
 
+// Mutation: read only the first configured directory, or take a bare name
+// from whichever directory lists it first. A proposal must find the ADR in the
+// directory its path names, accept a successor in another directory, and
+// refuse a bare name that two directories share.
+func TestADRProposalSeveralDirectories(t *testing.T) {
+	root := t.TempDir()
+	config := "adr:\n  directories:\n    - {label: Platform, path: docs/adr}\n    - {label: Mobile, path: apps/mobile/decisions}\n"
+	if err := os.WriteFile(filepath.Join(root, ConfigName), []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"docs/adr/0001-shared.md":              "# ADR\n**Status:** accepted\n",
+		"apps/mobile/decisions/0001-shared.md": "# ADR\n**Status:** accepted\n",
+		"apps/mobile/decisions/0002-only.md":   "# ADR\n**Status:** proposed\n",
+	}
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	proposal, err := ProposeADRStatus(root, "0002-only.md", "accepted", "agreed", "")
+	if err != nil || proposal.Path != "apps/mobile/decisions/0002-only.md" {
+		t.Fatalf("bare name in the second directory: %+v, %v", proposal, err)
+	}
+	proposal, err = ProposeADRStatus(root, "apps/mobile/decisions/0001-shared.md", "superseded", "replaced", "docs/adr/0001-shared.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proposal.Path != "apps/mobile/decisions/0001-shared.md" || proposal.Successor != "docs/adr/0001-shared.md" {
+		t.Fatalf("successor across directories: %+v", proposal)
+	}
+	if _, err := ProposeADRStatus(root, "0001-shared.md", "rejected", "why", ""); err == nil || !strings.Contains(err.Error(), "several ADR directories") {
+		t.Fatalf("ambiguous bare name: %v", err)
+	}
+	if _, err := ProposeADRStatus(root, "0009-missing.md", "rejected", "why", ""); err == nil {
+		t.Fatal("missing ADR accepted")
+	}
+}
+
 // Every German status an ADR was written in before rc.1 is read as its English
 // value, in both places a status appears: on disk and as the requested target.
 // The proposal always writes English.

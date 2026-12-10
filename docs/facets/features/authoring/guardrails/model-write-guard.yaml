@@ -29,6 +29,13 @@ contract:
         Given a modeler-owned model directory
         When an agent reads or copies a model out of that directory or edits a file outside the declared scope
         Then the model write guard allows the operation
+    - id: labelled-directories-carry-their-own-maintenance
+      statement: |
+        Given a DMN or BPMN section that lists several labelled directories, one of
+        them overriding the section's tool or maintained_by
+        When an agent attempts to edit a model in one of those directories
+        Then the hook judges the write by that directory's maintenance, falling back to the section's values
+        And a model in a nested directory is judged by the innermost directory that contains it
 verification:
   unit_tests:
     - id: cli/hook_modelwrite_test.go::TestModelWriteGuardThroughHookCommand
@@ -37,6 +44,7 @@ verification:
         - declared-sections-default-to-modeler
         - writes-outside-modeler-ownership-are-allowed
         - model-reads-and-unrelated-paths-are-allowed
+        - labelled-directories-carry-their-own-maintenance
 lineage:
   owner:
     team: facet-framework

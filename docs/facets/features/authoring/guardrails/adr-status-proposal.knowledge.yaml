@@ -5,8 +5,10 @@ knowledge:
     question: "What setup does a proposal need?"
     answer: |
       An existing Markdown ADR with a known status in the project's ADR
-      directory. Set adr.directory in .facetrc.yaml to override docs/adr;
-      source and successor must stay within that configured directory.
+      directory. Set adr.directory in .facetrc.yaml to override docs/adr, or
+      list several labelled directories under adr.directories; source and
+      successor must stay within the configured directories, and a file name
+      present in two of them has to be given with its directory.
   not_for:
     question: "What does this precursor not authorize or implement?"
     answer: |

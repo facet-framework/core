@@ -13,7 +13,7 @@ func newADRCmd() *cobra.Command {
 	command := &cobra.Command{Use: "adr", Short: "Inspect architecture decision proposals without writing files"}
 	var target, reason, successor string
 	var asJSON bool
-	proposal := &cobra.Command{Use: "propose-status <path>", Short: "Print a read-only status diff for an existing Markdown file in the configured ADR directory", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	proposal := &cobra.Command{Use: "propose-status <path>", Short: "Print a read-only status diff for an existing Markdown file in a configured ADR directory", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		result, err := facet.ProposeADRStatus(ResolveRoot(cmd), args[0], target, reason, successor)
 		if err != nil {
 			return err

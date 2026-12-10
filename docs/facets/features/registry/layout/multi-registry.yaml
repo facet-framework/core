@@ -108,6 +108,14 @@ contract:
         When .facetrc.yaml is validated against the shipped schema
         Then the schema accepts default and explicit model directory settings
         And it rejects invalid directory paths, ownership values, tool types and maintenance URLs
+    - id: labelled-reader-directories
+      statement: |
+        Given an adr, dmn or bpmn section that lists several directories under directories, each with a label and a path
+        When FACET loads .facetrc.yaml
+        Then every directory is available with its label in the configured order
+        And a dmn or bpmn directory takes the section's maintained_by, tool and url unless it sets its own
+        And the short form directory answers one unlabelled directory
+        And a section that sets both forms, an empty label, a path outside the repository, or a label or path used twice is refused with an error naming the key
     - id: read-relative-record-media-base
       statement: |
         Given a configuration that declares a project-relative record media directory
@@ -134,6 +142,10 @@ verification:
     - id: registry/models_test.go::TestModelConfigLoadsDeclaredSections
       proves:
         - declared-model-directories-have-ownership
+        - labelled-reader-directories
+    - id: registry/config_test.go::TestADRDirectoriesConfiguration
+      proves:
+        - labelled-reader-directories
     - id: registry/models_test.go::TestModelConfigValidatesAgainstShippedSchema
       proves:
         - model-directory-configuration-is-schema-checked
