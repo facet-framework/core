@@ -341,7 +341,7 @@ func (state *glossaryToolState) glossarySetTool(set facet.RegistrySet, in glossa
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	edited, err := facet.SetGlossaryTerm(session.session.GlossaryPath, in.Term, in.Definition, in.Category)
+	edited, err := session.session.SetTerm(in.Term, in.Definition, in.Category)
 	if err != nil {
 		return glossaryWriteOutput{}, err
 	}
@@ -365,7 +365,7 @@ func (state *glossaryToolState) glossaryRenameTool(set facet.RegistrySet, in glo
 	defer session.mu.Unlock()
 	// The registry rather than the session: the records are read where they
 	// live, and the branch holds no change to them — nor will it.
-	renamed, err := facet.RenameGlossaryTerm(reg, session.session.GlossaryPath, in.From, in.To)
+	renamed, err := session.session.RenameTerm(reg, in.From, in.To)
 	if err != nil {
 		return glossaryRenameOutput{}, err
 	}
@@ -406,7 +406,7 @@ func (state *glossaryToolState) glossaryRemoveTool(set facet.RegistrySet, in glo
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	edited, err := facet.RemoveGlossaryTerm(session.session.GlossaryPath, in.Term)
+	edited, err := session.session.RemoveTerm(in.Term)
 	if err != nil {
 		return glossaryWriteOutput{}, err
 	}

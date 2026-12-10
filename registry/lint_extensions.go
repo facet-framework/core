@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/goccy/go-yaml"
+	"github.com/facet-framework/core/internal/yamlguard"
 )
 
 // lintRecordExtensions reports an invalid 'extensions' configuration, every
@@ -139,12 +139,12 @@ func lintExtensionFile(reg Registry, rep *Report, path, mainPath, suffix string,
 		return
 	}
 	var ext map[string]any
-	if err := yaml.Unmarshal(data, &ext); err != nil {
+	if err := yamlguard.Unmarshal(data, &ext); err != nil {
 		add(fmt.Sprintf("extension could not be parsed: %v", err), "")
 		return
 	}
 	var main map[string]any
-	_ = yaml.Unmarshal(mainData, &main)
+	_ = yamlguard.Unmarshal(mainData, &main)
 	mainID, _ := main["id"].(string)
 	if extends, _ := ext["extends"].(string); extends != mainID {
 		add(fmt.Sprintf("extends is %q but the main record %s has id %q", extends, reg.Rel(mainPath), mainID),

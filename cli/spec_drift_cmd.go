@@ -17,6 +17,11 @@ func newSpecDriftCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "drift [source...]",
 		Short: "Compare pinned specifications with their follow branches",
+		Long: `Compares pinned specifications with their follow branches. Without --cached it
+fetches each source's Git URL, and a successful fetch approves that URL for
+the session-start refresh of this checkout path. A new clone or worktree is
+not refreshed at session start until this command or 'facet spec update'
+has run in it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := ResolveRoot(cmd)
 			cfg, err := facet.LoadConfigUnresolved(root)

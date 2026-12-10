@@ -19,6 +19,10 @@ func newSpecUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update [source...]",
 		Short: "Update the specification lock from the configured branches",
+		Long: `Updates the specification lock from the configured branches. A successful
+fetch approves the source's Git URL for the session-start refresh of this
+checkout path. A new clone or worktree is not refreshed at session start
+until this command or 'facet spec drift' has run in it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := ResolveRoot(cmd)
 			cfg, err := facet.LoadConfigUnresolved(root)

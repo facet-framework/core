@@ -15,10 +15,25 @@ import (
 // @facet: authoring/session/registry-context
 // @facet-role: related
 
-func refreshHookSpecCache(ctx context.Context, root string) {
+// refreshHookSpecCache fetches the approved specification sources within the
+// session-start budget and returns the ids of the sources it did not fetch
+// because nobody has fetched them explicitly in this checkout.
+func refreshHookSpecCache(ctx context.Context, root string) []string {
 	cfg := hookSpecConfig(root)
 	if cfg == nil {
-		return
+		return nil
+	}
+	var approved []spec.Source
+	var skipped []string
+	for _, source := range cfg.SpecSources {
+		if spec.Approved(root, source) {
+			approved = append(approved, source)
+		} else {
+			skipped = append(skipped, source.ID)
+		}
+	}
+	if len(approved) == 0 {
+		return skipped
 	}
 	timeout := 10 * time.Second
 	if value, err := time.ParseDuration(os.Getenv("FACET_SPEC_REFRESH_TIMEOUT")); err == nil && value > 0 && value < timeout {
@@ -32,12 +47,24 @@ func refreshHookSpecCache(ctx context.Context, root string) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		spec.RefreshCache(work, root, cfg.SpecSources)
+		spec.RefreshCache(work, root, approved)
 	}()
 	select {
 	case <-done:
 	case <-deadline.Done():
 	}
+	return skipped
+}
+
+// unapprovedSpecNotice tells the session which specification sources the
+// refresh left alone. It names source ids only; their URLs are repository
+// text and stay out of the agent's context.
+func unapprovedSpecNotice(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return "Specification sources not fetched at session start: " + strings.Join(ids, ", ") +
+		". Their Git URLs in .facetrc.yaml have not been fetched explicitly in this checkout; 'facet spec drift' and 'facet spec update' fetch them, after which the session start refreshes them too. Until then, spec-drift notices use the cached state."
 }
 
 // @facet: authoring/guardrails/drift-notice

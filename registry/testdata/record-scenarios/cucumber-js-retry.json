@@ -1,0 +1,51 @@
+[
+ {
+  "description": "",
+  "elements": [
+   {
+    "description": "",
+    "id": "shop/cart/retry;flaky",
+    "keyword": "Scenario",
+    "line": 5,
+    "name": "Flaky",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 51508
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 6,
+      "name": "a flaky step",
+      "match": {
+       "location": "steps/flaky.js:3"
+      }
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/retry",
+      "line": 1
+     },
+     {
+      "name": "@case:flaky",
+      "line": 4
+     }
+    ],
+    "type": "scenario"
+   }
+  ],
+  "id": "shop/cart/retry",
+  "line": 2,
+  "keyword": "Feature",
+  "name": "shop/cart/retry",
+  "tags": [
+   {
+    "name": "@record:shop/cart/retry",
+    "line": 1
+   }
+  ],
+  "uri": "retry.feature"
+ }
+]

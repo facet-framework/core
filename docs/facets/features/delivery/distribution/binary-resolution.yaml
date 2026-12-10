@@ -181,6 +181,22 @@ contract:
         on every redirect
         And a redirect to the same origin keeps the token, one to another
         scheme or host drops it
+    - id: with-curl-the-token-stays-with-the-api
+      statement: |
+        Given curl is the download tool and a private release is fetched
+        through the releases API with a token
+        When the API redirects an asset request to a storage host
+        Then the token is sent to the API's origin only and the storage host
+        is asked without it
+        And a redirect to the same origin keeps the token, one to another
+        scheme or host drops it
+    - id: the-token-never-appears-on-a-command-line
+      statement: |
+        Given a private release is fetched through the releases API with a token
+        When curl or wget makes the request
+        Then the token is not among the process arguments: curl reads it on
+        stdin, wget from a config file only the user can read, which is
+        removed afterwards
     - id: the-archive-asked-for-is-the-one-published
       statement: |
         Given a platform whose release archive is a zip rather than a tarball
@@ -286,6 +302,11 @@ verification:
     - id: scripts/dispatcher-wget-token.test.sh
       proves:
         - with-wget-the-token-stays-with-the-api
+        - the-token-never-appears-on-a-command-line
+    - id: scripts/dispatcher-curl-token.test.sh
+      proves:
+        - with-curl-the-token-stays-with-the-api
+        - the-token-never-appears-on-a-command-line
 lineage:
   owner:
     team: facet-framework

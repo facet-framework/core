@@ -2,10 +2,12 @@ package rag
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/facet-framework/core/registry"
 )
@@ -304,5 +306,107 @@ func TestBuildSaysSoWhenThereIsNothingToIndex(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "facet init") {
 		t.Fatalf("the error must point somewhere useful, got %v", err)
+	}
+}
+
+// A manifest is committed, so its subject paths are repository input. A path
+// that leaves the checkout must never be read, or indexing would send any
+// file the user can read to the embedding provider. Any ".." segment is
+// refused, even one that stays inside, so one rule covers every spelling.
+func TestManifestSubjectsOutsideTheRepositoryAreNotRead(t *testing.T) {
+	outer := t.TempDir()
+	secret := filepath.Join(outer, "secret.txt")
+	if err := os.WriteFile(secret, []byte("outside-secret-token"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(outer, "repo")
+	if err := os.MkdirAll(filepath.Join(root, "docs/help"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(root, "docs/help/link.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outer, filepath.Join(root, "docs/up")); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"docs/facets/features/billing/invoice/dunning.yaml": oneRecord,
+		"docs/help/inside.md":                               "# Inside\n\nThis article belongs to the repository.\n",
+	}
+	var manifest strings.Builder
+	manifest.WriteString("schema_version: \"0.1\"\nartifacts:\n")
+	for _, path := range []string{"docs/help/inside.md", "docs/help/../help/inside.md", "../secret.txt", "docs/../../secret.txt", secret, "docs/help/link.md", "docs/up/secret.txt"} {
+		fmt.Fprintf(&manifest, "  - subject:\n      path: %q\n    feature: billing/invoice/dunning\n    generator:\n      pipeline: facet-knowledge\n    inputs: []\n", path)
+	}
+	files["docs/facets/generated.lock.yaml"] = manifest.String()
+	for rel, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	chunks, err := Chunks(facet.Open(root), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var docs []string
+	for _, c := range chunks {
+		if strings.Contains(c.Text, "outside-secret-token") {
+			t.Fatalf("a manifest path outside the repository was read into chunk %s", c.ID)
+		}
+		if c.Kind == "doc" {
+			docs = append(docs, c.Path)
+		}
+	}
+	if len(docs) != 1 || docs[0] != "docs/help/inside.md" {
+		t.Fatalf("want only the article inside the repository, got %v", docs)
+	}
+}
+
+// One very long line must not become one oversized chunk: the size budget is
+// what bounds every embedding request.
+func TestOverlongLinesAreSplitWithinTheChunkBudget(t *testing.T) {
+	long := strings.Repeat("longué世界 ", 20000)
+	reg := project(t, map[string]string{
+		"docs/facets/features/billing/invoice/dunning.yaml": oneRecord,
+		"docs/help/long.md": long + "\n",
+		"docs/facets/generated.lock.yaml": `schema_version: "0.1"
+artifacts:
+  - subject:
+      path: docs/help/long.md
+    feature: billing/invoice/dunning
+    generator:
+      pipeline: facet-knowledge
+    inputs: []
+`,
+	})
+	chunks, err := Chunks(reg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text strings.Builder
+	parts := 0
+	for _, c := range chunks {
+		if c.Kind != "doc" {
+			continue
+		}
+		parts++
+		if len(c.Text) > MaxChunkChars {
+			t.Fatalf("chunk %s holds %d bytes, the budget is %d", c.ID, len(c.Text), MaxChunkChars)
+		}
+		if !utf8.ValidString(c.Text) {
+			t.Fatalf("chunk %s was cut inside a character", c.ID)
+		}
+		text.WriteString(c.Text)
+	}
+	if parts < 2 {
+		t.Fatalf("a %d-byte line must be split, got %d part(s)", len(long), parts)
+	}
+	if strings.Count(text.String(), "longué世界") < 20000 {
+		t.Fatal("splitting lost text")
 	}
 }

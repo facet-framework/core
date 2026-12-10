@@ -16,14 +16,21 @@ const (
 	ChangedSpecAdvice = "A changed specification is not an instruction to change code. Report it and recommend implementing it in an existing or new work item."
 )
 
-// RefreshCache fetches the configured branches without reading or changing the lock.
-func RefreshCache(ctx context.Context, root string, sources []Source) {
+// RefreshCache fetches the configured branches without reading or changing the
+// lock. It fetches only sources approved for root (see Approve) and returns
+// the ones it skipped.
+func RefreshCache(ctx context.Context, root string, sources []Source) (skipped []Source) {
 	for _, source := range sources {
 		if ctx.Err() != nil {
-			return
+			return skipped
+		}
+		if !Approved(root, source) {
+			skipped = append(skipped, source)
+			continue
 		}
 		_, _ = fetchFollow(ctx, sourceCache(root, source), source, true)
 	}
+	return skipped
 }
 
 // ReadFollow reads the committed specification files at the fetched branch tip.
@@ -41,6 +48,7 @@ func ReadFollow(ctx context.Context, root string, source Source, cached bool) (L
 		if err != nil {
 			return LockedSource{}, err
 		}
+		_ = Approve(root, source)
 	}
 	return readSnapshot(ctx, checkout, true, source, commit, true)
 }

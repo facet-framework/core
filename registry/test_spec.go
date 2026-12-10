@@ -17,12 +17,25 @@ const (
 	TestProvenance = string(spec.Provenance)
 )
 
+// ScenarioTestResult is the state of one contract scenario. A result bound
+// through a specification reference names it in SpecifiedBy and its Binding;
+// Source names the other bindings: "record" for a record scenario executed as
+// a generated feature, "file" for a scenario bound by its @case tag in the
+// hand-written feature File. Runners lists the runners that measured it.
 type ScenarioTestResult struct {
 	ID          string               `json:"id"`
-	SpecifiedBy string               `json:"specified_by"`
+	SpecifiedBy string               `json:"specified_by,omitempty"`
+	Source      string               `json:"source,omitempty"`
+	File        string               `json:"file,omitempty"`
+	Runners     []string             `json:"runners,omitempty"`
 	State       string               `json:"state"`
 	Message     string               `json:"message,omitempty"`
-	Binding     spec.BindingStrength `json:"binding"`
+	Binding     spec.BindingStrength `json:"binding,omitempty"`
+	// fails is set when a runner's fail_on makes this state fail the run.
+	fails bool
+	// explainsExit is set when the fresh report shows this scenario with a
+	// step status that makes a runner exit nonzero.
+	explainsExit bool
 }
 
 type specTestFile struct {

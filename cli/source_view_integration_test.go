@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -99,7 +100,7 @@ func TestSourceViewInvocationAgreesAcrossCorpusMCPAndSnapshot(t *testing.T) {
 			return e
 		}
 		for path, want := range map[string]string{"backend:src/main.go": "sample/core/backend-new", "frontend:src/main.go": "sample/core/frontend"} {
-			out, e := anchorResolve(set, resolveInput{Path: path})
+			out, e := anchorResolve(context.Background(), set, resolveInput{Path: path})
 			if e != nil {
 				return e
 			}
@@ -107,7 +108,7 @@ func TestSourceViewInvocationAgreesAcrossCorpusMCPAndSnapshot(t *testing.T) {
 				t.Fatalf("MCP resolution %s: %+v", path, out)
 			}
 		}
-		if _, e := anchorResolve(set, resolveInput{Path: "src/main.go"}); e == nil {
+		if _, e := anchorResolve(context.Background(), set, resolveInput{Path: "src/main.go"}); e == nil {
 			t.Fatal("ambiguous cross-repository path resolved without repository identity")
 		}
 		for id, want := range map[string]string{"sample/core/backend-new": "backend:src/main.go", "sample/core/frontend": "frontend:src/main.go"} {

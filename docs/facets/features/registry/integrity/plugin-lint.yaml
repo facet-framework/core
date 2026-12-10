@@ -74,6 +74,13 @@ contract:
         Then the binary is not executed
         And the report carries a Warning naming the grant that would run it
         And the run does not fail
+    - id: a-linked-folder-cannot-grant-itself
+      statement: |
+        Given a plugin added with --dev whose working folder carries a grants.json granting facet.lint
+        And no grant was given at installation
+        When 'facet lint' runs
+        Then the binary is not executed
+        And the report carries a Warning naming the grant that would run it
     - id: no-plugin-with-lint-changes-nothing
       statement: |
         Given no installed plugin declares facet.lint, or no plugin directory exists
@@ -91,6 +98,7 @@ verification:
         - an-empty-answer-is-a-clean-run
         - a-tampered-binary-never-runs
         - an-ungranted-lint-tool-is-a-warning
+        - a-linked-folder-cannot-grant-itself
         - no-plugin-with-lint-changes-nothing
 lineage:
   owner:

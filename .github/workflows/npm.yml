@@ -93,11 +93,12 @@ jobs:
           done < "$RUNNER_TEMP/core-archives"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
-      - name: Install npm with staged publishing
+          node-version: 24.22.3
+      - name: Require npm with staged publishing
         run: |
-          npm install -g npm@11.19.0
           npm --version
+          npm --version | awk -F. '{ exit !($1 > 11 || ($1 == 11 && $2 >= 15)) }' ||
+            { echo "::error::npm 11.15.0 or later is needed to stage packages"; exit 1; }
       - name: Pack the npm packages from the release archives
         run: sh scripts/release-npm-pack.sh --source release-source release-source/dist
       - name: Stage packages for npm approval in plan order

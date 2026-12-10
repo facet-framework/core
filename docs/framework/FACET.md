@@ -130,6 +130,44 @@ Rules for IDs:
 - Domain segment corresponds to a **product** domain in the organization's domain model, and never to a team or a service. Teams reorganise and ids do not, so an id built from an org chart is wrong on a schedule; the organisational axis is `lineage.owner.team`, which exists precisely so the two stay apart. Where a deployment declares a taxonomy (§4.4), the domain and capability segments MUST resolve against it
 - IDs are immutable after creation; renames produce a new ID plus a redirect record
 
+#### 2.2.1 Display labels
+
+An id is an address, not a name a reader recognises. Every record (feature,
+policy, assumption, data entity) and every contract scenario MAY declare a
+`label`: a short display name, written in the team's language. It is a single line of 1 to 120 characters without
+leading or trailing whitespace.
+
+```yaml
+id: records/viewer/open-record
+label: Open a record
+contract:
+  scenarios:
+    - id: opens-from-list
+      label: Open from the list
+      statement: |
+        Given a list of records
+        When the user selects one
+        Then the record opens
+```
+
+The label is for display only. The id remains the address: references,
+`@facet:` anchors, `proves` entries, test tags, file names and URLs use the id,
+and a label MUST NOT replace it in any of them. Labels are not unique, may be
+reworded at any time and are not translated per reader. Tooling MUST NOT
+resolve a reference by its label. A reader SHOULD show the label where it would
+otherwise show the record id or the scenario id, and MAY show the id alongside
+it. Without a label, a reader shows the id. A glossary category's `title`
+(§4.5) makes the same split between address and display name for categories;
+`label` is its counterpart on records and scenarios, and neither field applies
+to the other's object.
+
+Because a reader shows the label in the id's place, the label carries the
+id's obligations. **A scenario's label, like its id, states what the product
+does; on a scenario with a `deviation` it MUST name the observed behaviour and
+never the intended one** (§3.2.2), so a reader who sees only the label in a
+list still learns the truth. As for ids, this belongs to review, not to a lint
+rule.
+
 ### 2.3 Record location
 
 FACET does not require a feature-based repository layout. The authoritative bridge between a feature and its code is the set of `@facet:` tags in source files (see §3.3), not the physical location of the `facet.yaml`. A deployment chooses one of three layouts:
@@ -153,6 +191,8 @@ Works for any codebase, including codebases organized horizontally by technical 
 **Hybrid layout.** Some features are co-located, others centralized, within the same repository. Typical for codebases mid-transition, or where a minority of features (e.g., a newly-built module) are feature-organized while the rest are horizontal. Fully supported.
 
 In all layouts the Feature Registry crawler discovers records by file pattern, not by location. A record MAY be split across files in the same directory (e.g., `facet.yaml`, `facet.contract.yaml`) for readability, but logically constitutes one record. File placement carries no semantic meaning for FACET; it is a team convention.
+
+A record file is a regular file inside the repository. It MAY be a symbolic link to another file of the repository; tooling MUST refuse a record that resolves outside the repository, and a FIFO, device or socket named like a record, without reading it. The reference tooling also refuses a record file above 1 MiB, and in records and every other committed YAML document it reads YAML nested deeper than 64 levels or holding more than a million nodes once its aliases are expanded: limits far above any real record that keep a checkout from making routine tooling read or expand without end.
 
 **Implication:** a feature whose implementation is spread across forty files in twelve directories — a keyboard-shortcut system, a telemetry hook, a dark-mode state slice — is fully supported. The record is a single YAML file; the implementation is located by `@facet:` tags across those forty files; no attempt is made to place the record "near" the code because the code has no single near.
 
@@ -316,6 +356,9 @@ reference PNG, JPEG, GIF, WebP, MP4, or WebM files by paths relative to
 relative to the project root. Media provides visual context for readers.
 Verification results use the entries specified in §3.4.
 
+A scenario MAY declare a `label`, a display name for readers (§2.2.1). Its
+`id` stays the address that `proves` entries and test tags name.
+
 **Layer 2 — Pre-state (machine):** An enumerated, unambiguous specification of the scenario's inputs and preconditions. Written for agent consumption and automated verification.
 
 ```yaml
@@ -413,7 +456,7 @@ contract:
 
 **There is deliberately no field for the behaviour the code ought to have, and a conformant deployment MUST NOT add one.** This is the centre of the design, not an omission awaiting a later release. A suspected intent recorded beside an observed one is indistinguishable, to a human reader and to every tool that reads the record, from a contract — and a guess promoted to a promise by nothing but proximity is precisely the failure this field exists to prevent. `reason` says why the behaviour is believed to be unintended; it does not say what should replace it. Where a fix has been decided, it belongs in a separate `planned` record or in a ticket, named by `tracked_as` — a reference a reader has to follow, which cannot be mistaken for a promise the way a sibling field would be.
 
-**The scenario's `id` MUST name the observed behaviour and never the expected one.** `empty-label-is-accepted`, never `empty-label-is-rejected`. An id claiming the behaviour the code does not have, on a scenario whose whole content is that it does not have it, contradicts itself — and the id is what a summary, a diff, a search result, a coverage table and a compressed Contract (§7.2) show without the record ever being opened, so an id that lies is the part of the lie that travels.
+**The scenario's `id` MUST name the observed behaviour and never the expected one.** `empty-label-is-accepted`, never `empty-label-is-rejected`. An id claiming the behaviour the code does not have, on a scenario whose whole content is that it does not have it, contradicts itself — and the id is what a summary, a diff, a search result, a coverage table and a compressed Contract (§7.2) show without the record ever being opened, so an id that lies is the part of the lie that travels. A scenario's `label` (§2.2.1) is shown in the id's place and is bound by the same rule.
 
 **This obligation is deliberately not a lint rule**, and the reason generalises. To decide whether an id names the observed behaviour or the expected one, a checker must know what the expected behaviour is — and this record does not state it, on purpose. What remains is guessing from the wording, and the wording does not cooperate: `admin-token-never-expires` and `cache-serves-stale-prices` are correct ids that read as positive claims, while `empty-label-is-rejected` asserts the expected behaviour and shares no lexical marker with the example above. A check built on such a heuristic would fire on correct ids and stay silent on wrong ones — which is the shape §11.2 already refuses elsewhere: a naive search may speak where an absence is the evidence, never where silence is. And the cost of getting it wrong is asymmetric here in a way it is not for other checks. The field only works while declaring a defect is cheap; a warning that argues with the author's wording every time makes it expensive, and the cheapest way to silence it is to stop declaring the defect. This one belongs to review.
 
@@ -710,6 +753,16 @@ verification:
 ```
 
 A contract scenario with no linked verification is a linter warning. A verification that references a nonexistent test is a linter error.
+
+A verification entry that names a hand-written Gherkin `.feature` file is file
+evidence by default: the file's result covers every scenario in `proves`. When
+the file carries `@case:<scenario-id>` tags, `facet test` binds each `proves`
+entry only to the scenario tagged with its id and reports it per scenario. An
+id without its tag in that file is `unproven`, even when the file passes.
+
+A runner declared with `scenarios: record` (§5.4.11) executes the record's own
+scenarios as generated Cucumber features. Its results bind to the scenarios
+through generated case tags and need no `proves` entry.
 
 **Authorship:** Mixed. Often agent-assisted — agents are good at matching test names to contract scenarios.
 
@@ -1237,7 +1290,9 @@ sources: [src, packages]      # default: the whole repository
 
 A layout supplied only by environment variables depends on the shell running the tooling. A CI job and a developer's session could disagree about where the records live and both report success — the failure mode FACET is built to prevent, reproduced in its own configuration. A committed file is reviewed, versioned, and read identically by every consumer.
 
-Tooling MAY continue to honour environment overrides, and the reference tooling does: a CI job or a migration script pointing the linter at a scratch tree is a real need that a committed file cannot express. Where both are present the environment wins, and it is the caller's responsibility that this is deliberate.
+`records`, `schema` and every `sources` entry name directories inside the repository, relative to its root. Tooling MUST refuse a committed value that is absolute, contains a backslash or a `..` segment, or reaches a directory outside it through a symbolic link: every consumer of the registry reads, and some write, below these directories, and a committed file must not be able to point them at the machine around the checkout.
+
+Tooling MAY continue to honour environment overrides, and the reference tooling does: a CI job or a migration script pointing the linter at a scratch tree is a real need that a committed file cannot express, and such a tree MAY lie outside the repository. Where both are present the environment wins, and it is the caller's responsibility that this is deliberate.
 
 #### 5.4.1 Multiple registries
 
@@ -1455,6 +1510,10 @@ it writes one Feature per spec file at the pinned commit, with one Scenario
 and one `@case:` tag per unit. It removes the temporary directory after the
 run. Provenance units are excluded from materialisation and execution.
 
+Record scenarios use the same mechanism with tags that `facet test` generates
+(§5.4.11). A record never authors a `@case` tag; its scenario `id` is the
+case slug.
+
 The declared command receives these absolute paths as extra shell positional
 arguments. Include `"$@"` where the runner accepts feature paths, for example
 `command: 'cucumber-js --require steps --format json:report.json "$@"'`.
@@ -1492,7 +1551,15 @@ any finding, and `FACET_STRICT_DEPS=1` fails on `unmeasured`. Usage and
 configuration errors fail independently of strict mode.
 
 For projects with specification sources, the native SessionStart hook refreshes
-the cache within a shared ten-second budget. Stop compares the cached snapshots
+the cache within a shared ten-second budget. It fetches only sources whose Git
+URL `facet spec drift` or `facet spec update` has already fetched in the same
+checkout; it never contacts a URL first named in `.facetrc.yaml`, and it names
+the sources it left alone by id. These approved origins are kept per user in the
+configuration directory (`facet/spec-sources.json`), outside every repository,
+and per checkout path: a new clone or worktree of the same repository is not
+refreshed at session start until `facet spec drift` or `facet spec update` has
+run in it.
+Stop compares the cached snapshots
 offline and reports new `spec-moved`, `orphaned`, `unclaimed` and `unpinned`
 addresses once per session. The reporting rule in §3.2.5 applies.
 
@@ -1524,6 +1591,10 @@ extensions:
 - Without `extensions`, every field stays in the main record.
 - A registry entry MAY declare its own `extensions`. It replaces the
   project-level section for that registry; the two are never merged.
+- A malformed entry (a value that is not a list of strings) MUST NOT stop
+  tooling from loading the configuration. Tooling ignores the entry, keeps the
+  valid ones, and lint reports the entry by name as an error on
+  `.facetrc.yaml`.
 
 An extension file holds `schema_version`, `extends` (equal to the main
 record's `id`) and only the fields its configuration assigns to it.
@@ -1555,6 +1626,131 @@ Read tools for agents (§6) MUST return the main record alone by default and
 add extensions only when the caller names their suffixes; there is no
 wildcard, and an undeclared suffix is an error. A tool that writes a field
 MUST write it to the file the configuration names.
+
+#### 5.4.11 Test runners
+
+`runners` in `.facetrc.yaml`, or in a registry entry, declares the commands
+`facet test` runs. Each runner names a `command` and MAY declare a `cwd`, a
+`list` command for file discovery, and a `report` (`junit`, `go-json` or
+`cucumber-json`) with its `report_file`. An ignored
+`.facet/runners.local.yaml` MAY declare further runners for one checkout in
+the same shape: top-level `runners`, or `registries.<name>.runners` in a
+project with registries. A name that `.facetrc.yaml` already declares is an
+error, and the file MUST NOT be tracked.
+
+A `cucumber-json` runner MAY declare `scenarios: record`. `facet test` then
+writes one temporary `<record-id>.feature` per active record. A record is
+active when its `lifecycle`, or the lifecycle of one of its variants, is
+`active`. Scenarios with `specified_by` are executed through their
+specification source instead (§5.4.9).
+
+```gherkin
+@record:checkout/discount/apply
+Feature: checkout/discount/apply
+
+  @case:discount-cap-applied @variant:web
+  Scenario: Discount cap applied
+    Given a cart of 200 euros
+    When the shopper applies a 70 percent code
+    Then the discount is 100 euros
+
+  @case:code-by-amount
+  Scenario Outline: Code by amount
+    When the shopper applies <code>
+    Then the discount is <discount>
+
+    Examples: percentage codes
+      | code | discount |
+      | P10  | 10       |
+```
+
+- Each scenario carries exactly one generated `@case:<scenario-id>` tag and
+  one `@variant:<name>` tag per entry in its `variants`. The feature carries
+  `@record:<record-id>`.
+- A scenario with `examples` becomes a `Scenario Outline` with one
+  `Examples` block per example block, named by the block's `name`.
+- A statement line without a step keyword (`Given`, `When`, `Then`, `And`,
+  `But`, `*`) is a hard wrap and is appended to the step above it. Table rows
+  and doc strings keep their lines. A statement that is still not one Gherkin
+  scenario of steps is reported `unmeasured` with the reason and is not
+  written. Keywords are English.
+- The scenario name comes from `.facet/cache/scenario-names.json`, an
+  object that maps a digest to a name. The digest is the first 16 hexadecimal
+  digits of the SHA-256 of the scenario's generated step lines (blank lines
+  dropped, a hard-wrapped line joined to the step above it), each trimmed,
+  joined by line feeds. Project tooling MAY fill the file. Without an entry,
+  the name is the scenario id with spaces for hyphens and a capital first
+  letter. A record has no field for it, and the display `label` (§2.2.1) is
+  not used.
+- `pre_state` and `post_state` are not rendered. A temporary
+  `scenarios.json` maps each record id, then each `@case:<scenario-id>` tag,
+  to `record`, `scenario`, `pre_state` and `post_state`. Its path is in
+  `FACET_SCENARIOS`, so a step library can read a scenario's states in a
+  Before hook through its `@record` and `@case` tags. The file is written to
+  the system temporary directory, never into the project.
+
+The command receives the feature paths as shell positional arguments, as in
+§5.4.9. By default the features are written to the system temporary
+directory. `features_dir`, relative to the runner's `cwd`, writes them to a
+fresh directory below it instead, for runners that accept specs only under
+their own project. `features_dir` MUST resolve inside the repository before
+anything is created. The fresh directory holds a `.gitignore` that ignores
+its whole content, so the generated files are not changes to the checkout.
+`facet test` removes the features, `scenarios.json` and any part of
+`features_dir` it created after the run.
+
+The fresh report binds each scenario by feature URI, relative URIs being
+resolved against the runner's `cwd`, and by its `@case` tag. Element ids,
+names and durations are not used. Each scenario is `passed`, `failed`,
+`unproven` (undefined, pending or skipped steps), `not-run` (absent from the
+report) or `unmeasured` (no usable report). An outline is `passed` only when
+every example row passed. Cucumber JSON marks no retry attempts. cucumber-js
+and the Cypress Cucumber preprocessor write only a retried scenario's last
+attempt, so that attempt decides. When a report lists one scenario or example
+row more than once, any failed listing makes it `failed`. When several
+runners execute record scenarios, a
+failure in any runner wins, then a pass in any runner. A runner without step
+definitions for a scenario reports it undefined while another proves it.
+
+`fail_on` lists the scenario states measured by a `cucumber-json` runner
+that fail `facet test`: `[failed]` by default, `[failed, unproven]` to fail
+on missing proof, where `unproven` also covers `not-run`. A runner with
+record scenarios usually exits nonzero for undefined steps. A nonzero exit is
+explained when the fresh report lists a generated scenario with a failed,
+ambiguous, undefined or pending step or hook, or a discovered file as
+failed. The scenario states and `fail_on` then decide the exit code. A
+`not-run` or `unmeasured` scenario, skipped steps and unmeasured files
+explain nothing. In that case, and when no usable report exists, the
+runner's exit code stands. A runner whose global setup fails keeps its exit
+code. `--fail-unmeasured` also fails on any record or tagged-file scenario
+that is `not-run` or `unmeasured`.
+
+#### 5.4.12 Retrieval embedding
+
+`embedding` in `.facetrc.yaml` configures the retrieval index: `provider`,
+`base_url`, `model`, `api_key_env`, `dimensions` (0 to 16384), `batch` (0 to
+2048) and `index`. A key is never stored in the file; `api_key_env` names the
+environment variable that holds it.
+
+The committed file can be changed by any contributor, so it does not decide
+where a key may go. Tooling MUST send the key only when the origin of
+`base_url` (scheme, host and port) is trusted by the user: an origin the user
+lists outside the repository (`FACET_RAG_TRUSTED_ORIGINS`, comma-separated, or
+`"trusted"` in `<config dir>/facet/embedding-origins.json`), or a `base_url`
+the user set for the run (`FACET_EMBEDDING_BASE_URL`, `--embed-url`). No
+origin is trusted by default, a hosted API or a loopback address included:
+the committed file also names the variable whose value is sent. Any other
+endpoint is called without the key; when a key is withheld, the run warns,
+naming the origin and how to trust it. The text is still sent: it is the
+repository's own content and the question asked of it. A redirect to another
+origin is refused.
+
+`index` MUST be a relative path inside the repository; an index elsewhere is
+set with `FACET_RAG_INDEX` or `--index-path`. Paths in the generation
+manifest are committed input too: tooling MUST read, hash or test for a
+generated document or an input only when its path is repository-relative,
+contains no `..`, stays inside the repository after symlinks are resolved and
+names a regular file.
 
 ## 6. The Agent Interface
 
@@ -2063,6 +2259,7 @@ Organizations without these will struggle with adoption regardless of framework 
 # facet.yaml
 schema_version: "0.1"
 id: checkout/pricing/discount-code-redemption
+label: Discount code redemption # optional display name (§2.2.1)
 lifecycle: planned # planned | active | deprecated | sunset
 intent:
   summary: |
@@ -2075,6 +2272,7 @@ intent:
 contract:
   scenarios:
     - id: discount-cap-applied
+      label: Discount capped at 50%
       statement: |
         Given a cart subtotal of any positive amount
         And a discount code whose raw discount would exceed 50% of subtotal

@@ -2,14 +2,15 @@ package facet
 
 import (
 	"archive/zip"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
+	"time"
 )
 
 var ErrPluginHTTPRequiresChecksum = errors.New("plugin: an https:// source requires --sha256")
@@ -60,28 +61,37 @@ func loadFromLocal(src, work string) (string, error) {
 	return stageFromZipFile(src, work)
 }
 
+// stageFromFolder stages a plugin folder through a handle anchored at dir:
+// every entry is opened relative to it, so an entry swapped for a link after
+// the walk still cannot be read from outside the folder.
 func stageFromFolder(dir, work string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	var entries []sourceEntry
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		path := p
 		entries = append(entries, sourceEntry{
-			name: filepath.ToSlash(rel),
+			name: rel,
 			mode: info.Mode(),
-			open: func() (io.ReadCloser, error) { return os.Open(path) },
+			open: func() (io.ReadCloser, error) {
+				f, err := readAnchoredRegular(root, rel)
+				if err != nil {
+					return nil, err
+				}
+				return io.NopCloser(bytes.NewReader(f.content)), nil
+			},
 		})
 		return nil
 	})
@@ -122,6 +132,11 @@ func stageZipEntries(zipPath, work string) error {
 		if f.FileInfo().IsDir() {
 			continue
 		}
+		// Refuse an escaping name where the archive is read, before the
+		// name flows anywhere else; stagePackage checks again at write time.
+		if err := checkEntryPath(f.Name); err != nil {
+			return err
+		}
 		entries = append(entries, sourceEntry{
 			name: f.Name,
 			mode: f.Mode(),
@@ -146,10 +161,7 @@ func loadFromHTTPS(src, work string, opts LoadOptions) (string, error) {
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 
-	client := opts.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
+	client := boundedClient(opts.HTTPClient)
 	if err := downloadTo(client, src, tmp); err != nil {
 		tmp.Close()
 		return "", err
@@ -171,8 +183,40 @@ func loadFromHTTPS(src, work string, opts LoadOptions) (string, error) {
 	return sum, nil
 }
 
+// ErrPluginDownloadTooLarge means a source sent, or announced, more bytes
+// than any package may have. The download stops there, before anything is
+// checked or unpacked.
+var ErrPluginDownloadTooLarge = errors.New("plugin: download exceeds the size limit")
+
+// pluginDownloadMaxBytes bounds one downloaded package. A package unpacks to
+// at most pluginPkgMaxTotalBytes, and a zip is never meaningfully larger than
+// its contents. A variable so a test can lower it.
+var pluginDownloadMaxBytes int64 = pluginPkgMaxTotalBytes
+
+// pluginDownloadTimeout bounds one whole request — connect, headers and body —
+// for a client that sets no deadline of its own.
+var pluginDownloadTimeout = 10 * time.Minute
+
+// pluginMetadataMaxBytes bounds a checksums.txt.
+const pluginMetadataMaxBytes = 1 << 20
+
+// boundedClient is client with an overall deadline when it has none, so a
+// source that answers slowly or never stops sending cannot hold the install
+// open forever.
+func boundedClient(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	if client.Timeout > 0 {
+		return client
+	}
+	bounded := *client
+	bounded.Timeout = pluginDownloadTimeout
+	return &bounded
+}
+
 func downloadTo(client *http.Client, url string, dst io.Writer) error {
-	resp, err := client.Get(url)
+	resp, err := boundedClient(client).Get(url)
 	if err != nil {
 		return fmt.Errorf("plugin: fetching %s: %w", url, err)
 	}
@@ -180,6 +224,15 @@ func downloadTo(client *http.Client, url string, dst io.Writer) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("plugin: fetching %s: server answered %s", url, resp.Status)
 	}
-	_, err = io.Copy(dst, resp.Body)
-	return err
+	if resp.ContentLength > pluginDownloadMaxBytes {
+		return fmt.Errorf("%w: %s announces %d bytes, the limit is %d", ErrPluginDownloadTooLarge, url, resp.ContentLength, pluginDownloadMaxBytes)
+	}
+	n, err := io.Copy(dst, io.LimitReader(resp.Body, pluginDownloadMaxBytes+1))
+	if err != nil {
+		return err
+	}
+	if n > pluginDownloadMaxBytes {
+		return fmt.Errorf("%w: %s sent more than %d bytes", ErrPluginDownloadTooLarge, url, pluginDownloadMaxBytes)
+	}
+	return nil
 }

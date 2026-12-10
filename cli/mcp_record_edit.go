@@ -38,6 +38,7 @@ type scenarioExamplesInput struct {
 type scenarioInput struct {
 	ID        string                   `json:"id" jsonschema:"kebab-case scenario id, unique in the record; an existing id is replaced"`
 	Statement string                   `json:"statement" jsonschema:"Given / When / Then lines, one observable behaviour"`
+	Label     *string                  `json:"label,omitempty" jsonschema:"optional display name in the team's language that readers show instead of the id: one line of 1 to 120 characters without leading or trailing whitespace; the id stays the address. Leave it out to keep the label the scenario has, pass \"\" to remove it"`
 	Examples  *[]scenarioExamplesInput `json:"examples,omitempty" jsonschema:"optional example tables for a scenario outline; leave it out to keep the table the scenario has, pass [] to remove it"`
 }
 
@@ -86,7 +87,7 @@ var verificationKinds = []string{"unit_tests", "property_tests", "integration_te
 func addRecordEditTools(server *mcp.Server, set facet.RegistrySet) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "scenario_upsert",
-		Description: "Default path for adjusting a record: add one contract scenario to an existing feature record, or replace the scenario with the same id (keys other than statement and examples are kept; leaving examples out keeps the table, examples: [] removes it). Validates the resulting record against the schema before writing; on an error nothing is written and the errors are returned. On success it writes only that record file, keeps its comments and layout, and returns a unified diff. Needs neither the authoring guide nor the schema.",
+		Description: "Default path for adjusting a record: add one contract scenario to an existing feature record, or replace the scenario with the same id (keys other than statement, label and examples are kept; leaving examples out keeps the table, examples: [] removes it; leaving label out keeps the label, label: \"\" removes it). Validates the resulting record against the schema before writing; on an error nothing is written and the errors are returned. On success it writes only that record file, keeps its comments and layout, and returns a unified diff. Needs neither the authoring guide nor the schema.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in scenarioUpsertInput) (*mcp.CallToolResult, recordEditOutput, error) {
 		out, err := scenarioUpsert(set, in)
 		return nil, out, err
@@ -268,6 +269,11 @@ func scenarioUpsert(set facet.RegistrySet, in scenarioUpsertInput) (recordEditOu
 			return recordEditOutput{}, err
 		}
 	}
+	if in.Scenario.Label != nil {
+		if err := refuseExtensionField(reg, path, facet.FieldPath{Scenario: true, Name: "label"}); err != nil {
+			return recordEditOutput{}, err
+		}
+	}
 	recordEditMu.Lock()
 	defer recordEditMu.Unlock()
 	rec, err := loadRecordText(path)
@@ -339,13 +345,20 @@ func scenarioUpsert(set facet.RegistrySet, in scenarioUpsertInput) (recordEditOu
 		action = "replaced"
 		index := matches[0]
 		change := examplesChange(existingExamples, in.Scenario.Examples)
-		err = ed.replaceScenarioFields(existing, ed.itemLimit(scenarios, index, chain), wanted, change, examples)
+		err = ed.replaceScenarioFields(existing, ed.itemLimit(scenarios, index, chain), wanted, change, examples, in.Scenario.Label)
 		expect = func(list []any) ([]any, error) {
 			item, ok := list[index].(map[string]any)
 			if !ok {
 				return nil, errors.New("the scenario is not a mapping")
 			}
 			item["statement"] = wanted.Value
+			switch {
+			case in.Scenario.Label == nil:
+			case *in.Scenario.Label == "":
+				delete(item, "label")
+			default:
+				item["label"] = *in.Scenario.Label
+			}
 			switch change {
 			case examplesSet:
 				item["examples"] = newExamples
@@ -355,8 +368,13 @@ func scenarioUpsert(set facet.RegistrySet, in scenarioUpsertInput) (recordEditOu
 			return list, nil
 		}
 	default:
-		item := mappingNode(keyValue("id", scalarNode(in.Scenario.ID)), keyValue("statement", wanted))
+		item := mappingNode(keyValue("id", scalarNode(in.Scenario.ID)))
 		added := map[string]any{"id": in.Scenario.ID, "statement": wanted.Value}
+		if in.Scenario.Label != nil && *in.Scenario.Label != "" {
+			item.Content = append(item.Content, scalarNode("label"), scalarNode(*in.Scenario.Label))
+			added["label"] = *in.Scenario.Label
+		}
+		item.Content = append(item.Content, scalarNode("statement"), wanted)
 		if examples != nil {
 			item.Content = append(item.Content, scalarNode("examples"), examples)
 			added["examples"] = newExamples
@@ -974,7 +992,15 @@ func (ed *lineEditor) apply(edits ...lineEdit) error {
 			return e.err
 		}
 	}
-	sort.SliceStable(edits, func(i, j int) bool { return edits[i].from > edits[j].from })
+	// Bottom first; at the same start line a replacement goes before an
+	// insertion, so the inserted lines land above the replaced ones instead
+	// of being replaced with them.
+	sort.SliceStable(edits, func(i, j int) bool {
+		if edits[i].from != edits[j].from {
+			return edits[i].from > edits[j].from
+		}
+		return edits[i].to > edits[j].to
+	})
 	for _, e := range edits {
 		ed.splice(e.from, e.to, e.lines)
 	}
@@ -1030,13 +1056,15 @@ func (ed *lineEditor) insertAfterValue(m *yaml.Node, i, limit int, pair [2]*yaml
 	return lineEdit{from: at, to: at, lines: rendered}
 }
 
-// replaceScenarioFields changes the statement and the examples of an existing
-// scenario and nothing else: backing, tickets, source, variants, comments and
-// the id line stay as they are written. change says what happens to the
-// table (see examplesChange). An unchanged statement or an equal table keeps
+// replaceScenarioFields changes the statement, the label and the examples of
+// an existing scenario and nothing else: backing, tickets, source, variants,
+// comments and the id line stay as they are written. change says what
+// happens to the table (see examplesChange); a nil label keeps the label, ""
+// removes it and any other value sets it, a new label going right after the
+// id. An unchanged statement or an equal table keeps
 // its lines, since a cell's quoting is not part of its value and rewriting it
 // would put lines into the diff that the change did not touch.
-func (ed *lineEditor) replaceScenarioFields(item *yaml.Node, limit int, wanted *yaml.Node, change examplesAction, examples *yaml.Node) error {
+func (ed *lineEditor) replaceScenarioFields(item *yaml.Node, limit int, wanted *yaml.Node, change examplesAction, examples *yaml.Node, label *string) error {
 	statementKey, statement := mappingEntry(item, "statement")
 	examplesKey, existing := mappingEntry(item, "examples")
 	var edits []lineEdit
@@ -1045,6 +1073,22 @@ func (ed *lineEditor) replaceScenarioFields(item *yaml.Node, limit int, wanted *
 		return errors.New("the scenario has no statement")
 	case statement.Value != wanted.Value:
 		edits = append(edits, ed.setMappingValue(item, statementKey, limit, wanted))
+	}
+	if label != nil {
+		labelKey, current := mappingEntry(item, "label")
+		idKey, _ := mappingEntry(item, "id")
+		switch {
+		case current == nil && *label == "":
+		case current != nil && *label == "":
+			edits = append(edits, ed.setMappingValue(item, labelKey, limit, nil))
+		case current != nil && current.Value == *label:
+		case current != nil:
+			edits = append(edits, ed.setMappingValue(item, labelKey, limit, scalarNode(*label)))
+		case idKey < 0:
+			return errors.New("the scenario has no id")
+		default:
+			edits = append(edits, ed.insertAfterValue(item, idKey, limit, keyValue("label", scalarNode(*label))))
+		}
 	}
 	switch {
 	case change == examplesSet && existing == nil:

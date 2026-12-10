@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/facet-framework/core/internal/safepath"
+	"github.com/facet-framework/core/internal/yamlguard"
 	"github.com/goccy/go-yaml"
 )
 
@@ -77,7 +79,7 @@ func LoadManifest(path string) (Manifest, error) {
 	if err != nil {
 		return m, err
 	}
-	if err := yaml.Unmarshal(data, &m); err != nil {
+	if err := yamlguard.Unmarshal(data, &m); err != nil {
 		return m, fmt.Errorf("%s: %w", path, err)
 	}
 	return m, nil
@@ -136,16 +138,26 @@ func CheckManifest(reg Registry, m Manifest, anchors []Anchor) []Status {
 	byID := AnchorsByID(anchors)
 	statuses := make([]Status, 0, len(m.Artifacts))
 
+	// The manifest is committed, so its paths are repository input. Every
+	// one is looked up through a handle confined to the repository: a path
+	// outside it, a FIFO or a device counts as missing or unreadable and is
+	// never opened.
+	root, err := os.OpenRoot(reg.Root)
+	if err == nil {
+		defer root.Close()
+	}
+
 	for _, a := range m.Artifacts {
 		st := Status{Artifact: a, Path: a.Subject.Path, Feature: a.Feature, State: StateCurrent}
 
-		if !isFile(filepath.Join(reg.Root, a.Subject.Path)) {
+		if root == nil || !regularInRoot(root, a.Subject.Path) {
 			st.State = StateMissing
 			st.Reasons = append(st.Reasons, "the generated file no longer exists")
 			statuses = append(statuses, st)
 			continue
 		}
-		if !isFile(reg.PathForID(a.Feature)) {
+		// The feature id is committed too; only a canonical id names a record.
+		if !featureIDPattern.MatchString(a.Feature) || !isFile(reg.PathForID(a.Feature)) {
 			st.State = StateOrphaned
 			st.Reasons = append(st.Reasons, fmt.Sprintf("feature record %q no longer exists", a.Feature))
 			statuses = append(statuses, st)
@@ -155,7 +167,7 @@ func CheckManifest(reg Registry, m Manifest, anchors []Anchor) []Status {
 		recorded := make(map[string]string, len(a.Inputs))
 		for _, in := range a.Inputs {
 			recorded[in.URI] = in.Digest.SHA256
-			actual, err := HashFile(filepath.Join(reg.Root, in.URI))
+			actual, err := hashInRoot(root, in.URI)
 			switch {
 			case err != nil:
 				st.Reasons = append(st.Reasons, fmt.Sprintf("input %s can no longer be read", in.URI))
@@ -232,6 +244,33 @@ func BuildArtifact(reg Registry, feature, subjectPath string, gen Generator, slo
 		a.Inputs = append(a.Inputs, Input{Role: "anchor", URI: reg.Rel(p), Digest: Digest{SHA256: sum}})
 	}
 	return a, nil
+}
+
+// maxManifestFileBytes caps a file named by the manifest that is hashed.
+const maxManifestFileBytes = 16 << 20
+
+// regularInRoot reports whether rel, a repository-relative manifest path,
+// names a regular file inside root.
+func regularInRoot(root *os.Root, rel string) bool {
+	if !safepath.LocalRel(rel) {
+		return false
+	}
+	info, err := root.Stat(filepath.FromSlash(rel))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// hashInRoot hashes a manifest path the way regularInRoot finds it, reading
+// at most maxManifestFileBytes.
+func hashInRoot(root *os.Root, rel string) (string, error) {
+	if root == nil || !safepath.LocalRel(rel) {
+		return "", fmt.Errorf("%w: %s", safepath.ErrOutside, rel)
+	}
+	data, err := safepath.ReadRootFile(root, rel, maxManifestFileBytes)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // HashFile returns the SHA-256 of a file's contents.

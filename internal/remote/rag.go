@@ -152,8 +152,12 @@ func (r *Retrieval) search(ctx context.Context, snapshot string, in Input) (Sear
 		return SearchResult{}, problem(503, "provider_unavailable")
 	}
 	out := SearchResult{Snapshot: snapshot, Model: r.store.Provider + "/" + r.store.Model, Hits: []SearchHit{}}
+	room := newBudget(in.budget)
 	for _, hit := range hits {
 		copy := r.hits[hit.ID]
+		if !room.take(jsonStringSize(copy.Text) + fieldSize("path", copy.Path) + fieldSize("section", copy.Section) + 256) {
+			return SearchResult{}, tooLarge()
+		}
 		copy.Score = max(-1, min(1, hit.Score))
 		out.Hits = append(out.Hits, copy)
 	}

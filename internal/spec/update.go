@@ -176,6 +176,7 @@ func readSource(ctx context.Context, root string, source Source, checkout string
 		if err != nil {
 			return LockedSource{}, err
 		}
+		_ = Approve(root, source)
 		return readSnapshot(ctx, checkout, true, source, commit, false)
 	}
 	if !filepath.IsAbs(checkout) {

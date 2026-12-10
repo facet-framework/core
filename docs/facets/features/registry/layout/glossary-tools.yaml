@@ -152,6 +152,12 @@ contract:
         surface it came from
       post_state:
         written: false
+    - id: glossary-writes-stay-in-the-worktree
+      statement: |
+        Given a glossary that lies outside the repository, or whose file or any parent directory in the branch worktree is a symbolic link
+        When a glossary write tool opens its branch, writes or commits
+        Then it is refused with an error that the glossary is not a plain file inside the repository
+        And the file the link points at is unchanged
 verification:
   unit_tests:
     - id: "registry/product_documents_test.go::TestAGlossaryRenameNamesWhatARegisteredProseSourceStillSays"
@@ -171,6 +177,12 @@ verification:
         - reading-returns-the-groups-as-a-reader-would-draw-them
         - a-glossary-change-can-be-proposed
         - a-commit-with-nothing-written-is-refused
+    - id: "cli/glossary_confinement_test.go::TestGlossaryWritesRefuseACommittedLinkOutOfTheWorktree"
+      proves:
+        - glossary-writes-stay-in-the-worktree
+    - id: "cli/glossary_confinement_test.go::TestGlossaryBranchRefusesAGlossaryOutsideTheRepository"
+      proves:
+        - glossary-writes-stay-in-the-worktree
 lineage:
   owner:
     team: facet-framework

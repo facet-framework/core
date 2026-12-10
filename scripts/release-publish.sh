@@ -64,6 +64,17 @@ remote_tag_commit() {
   fi
 }
 
+# Fails unless origin's tag names the checked-out commit right now. Asked
+# again before every write that ties the release to the tag, because a tag
+# that existed when the release was planned may have been moved since.
+require_tag_at_head() {
+  _rt_head=$(git -C "$ROOT" rev-parse HEAD) || exit 2
+  _rt_remote=$(remote_tag_commit "$1") || exit 2
+  [ -n "$_rt_remote" ] || die "tag $1 is not on origin $2; nothing is released without it"
+  [ "$_rt_remote" = "$_rt_head" ] ||
+    die "tag $1 on origin names $_rt_remote, not the built commit $_rt_head, $2; it was moved after it was checked"
+}
+
 # absent | draft | published, from gh. gh exits 1 both for "release not found"
 # and for real failures, so the message decides; an unknown failure stops.
 release_state() {
@@ -180,6 +191,7 @@ release)
   prerelease=false
   [ "$kind" = release ] || prerelease=true
 
+  require_tag_at_head "$tag" "before the release is created"
   if [ "$state" = absent ]; then
     gh release create "$tag" --repo "$repo" --verify-tag --draft --title "$title" --notes-file "$notes" --prerelease="$prerelease"
   else
@@ -187,7 +199,11 @@ release)
     gh release edit "$tag" --repo "$repo" --title "$title" --notes-file "$notes" --prerelease="$prerelease"
   fi
   gh release upload "$tag" "$@" --repo "$repo" --clobber
+  require_tag_at_head "$tag" "before the release is published"
   gh release edit "$tag" --repo "$repo" --draft=false
+  # Publication makes the release immutable and locks its tag; the tag it
+  # locked must still be the built commit.
+  require_tag_at_head "$tag" "after the release was published"
   ;;
 *)
   die "unknown command '$command'"

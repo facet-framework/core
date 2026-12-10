@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 )
 
@@ -20,7 +21,7 @@ import (
 func newTestCmd() *cobra.Command {
 	var list, check, update, asJSON, failUnmeasured bool
 	var runner, registry, only, featurePrefix string
-	cmd := &cobra.Command{Use: "test", Short: "Run declared tests and report file and specification scenario evidence", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "test", Short: "Run declared tests and report file, record scenario and specification scenario evidence", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -83,16 +84,34 @@ func newTestCmd() *cobra.Command {
 							}
 							for _, r := range execution.Runners {
 								fmt.Fprintf(cmd.OutOrStdout(), "\nrunner %s: exit %d\n", r.Name, r.Exit)
+								if r.ExitExplained {
+									fmt.Fprintln(cmd.OutOrStdout(), "  exit explained by the scenario states of its report; fail_on decides")
+								}
 								if r.ReportProblem != "" {
 									fmt.Fprintln(cmd.OutOrStdout(), "  "+r.ReportProblem)
 								}
 							}
-							counts := map[string]int{}
+							counts, scenarioCounts, scenarioTotal := map[string]int{}, map[string]int{}, 0
 							for _, feature := range execution.Features {
 								counts[feature.State]++
 								fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", feature.State, feature.ID)
 								for _, scenario := range feature.Scenarios {
-									fmt.Fprintf(cmd.OutOrStdout(), "  %s %s (%s) [%s]\n", scenario.State, scenario.ID, scenario.SpecifiedBy, scenario.Binding)
+									switch scenario.Source {
+									case facet.ScenarioSourceRecord:
+										scenarioCounts[scenario.State]++
+										scenarioTotal++
+										fmt.Fprintf(cmd.OutOrStdout(), "  %s %s (@case:%s", scenario.State, scenario.ID, scenario.ID)
+										if len(scenario.Runners) > 0 {
+											fmt.Fprintf(cmd.OutOrStdout(), ", runner %s", strings.Join(scenario.Runners, ", "))
+										}
+										fmt.Fprintln(cmd.OutOrStdout(), ")")
+									case facet.ScenarioSourceFile:
+										scenarioCounts[scenario.State]++
+										scenarioTotal++
+										fmt.Fprintf(cmd.OutOrStdout(), "  %s %s (%s @case:%s)\n", scenario.State, scenario.ID, scenario.File, scenario.ID)
+									default:
+										fmt.Fprintf(cmd.OutOrStdout(), "  %s %s (%s) [%s]\n", scenario.State, scenario.ID, scenario.SpecifiedBy, scenario.Binding)
+									}
 									if scenario.Message != "" {
 										fmt.Fprintf(cmd.OutOrStdout(), "    %s\n", scenario.Message)
 									}
@@ -119,6 +138,11 @@ func newTestCmd() *cobra.Command {
 								fmt.Fprintf(cmd.OutOrStdout(), ", %d provenance", count)
 							}
 							fmt.Fprintf(cmd.OutOrStdout(), " (%d total)\n", len(execution.Features))
+							if scenarioTotal > 0 {
+								fmt.Fprintf(cmd.OutOrStdout(), "Scenarios: %d passed, %d failed, %d unproven, %d not-run, %d unmeasured (%d total)\n",
+									scenarioCounts[facet.TestPassed], scenarioCounts[facet.TestFailed], scenarioCounts[facet.TestUnproven],
+									scenarioCounts[facet.TestNotRun], scenarioCounts[facet.TestUnmeasured], scenarioTotal)
+							}
 						}
 					}
 				}
@@ -189,8 +213,8 @@ func (e testExitError) Silent() bool { return e.silent }
 func testExecutionsExitCode(executions []facet.TestExecution, failUnmeasured bool) int {
 	for _, execution := range executions {
 		for _, runner := range execution.Runners {
-			if runner.Exit != 0 {
-				return runner.Exit
+			if code := runner.DecidingExit(); code != 0 {
+				return code
 			}
 		}
 	}

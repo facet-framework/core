@@ -169,9 +169,9 @@ jobs:
       - name: Install yq and ajv
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install github.com/mikefarah/yq/v4@v4.53.6
-          npm install --global --prefix "$RUNNER_TEMP/npm" ajv-cli@5.0.0
+          npm ci --ignore-scripts --prefix .github/tools/ajv
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/npm/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.github/tools/ajv/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Shell lint suite with every dependency required
         run: |
           FACET_STRICT_DEPS=1 sh tools/facet-lint/run-all.sh | tee "$RUNNER_TEMP/lint.log"
@@ -202,17 +202,17 @@ jobs:
         # SC1007: `CDPATH= cd` deliberately empties CDPATH for that one command.
         run: |
           shellcheck --version
-          { find . -path ./.git -prune -o -type f -name '*.sh' -print; echo bin/facet; echo bin/facet-lint; } |
+          { find . \( -path ./.git -o -name node_modules \) -prune -o -type f -name '*.sh' -print; echo bin/facet; echo bin/facet-lint; } |
             sort | xargs shellcheck --severity=warning --exclude=SC1007
       - name: Install yq and ajv
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install github.com/mikefarah/yq/v4@v4.53.6
-          npm install --global --prefix "$RUNNER_TEMP/npm" ajv-cli@5.0.0
+          npm ci --ignore-scripts --prefix .github/tools/ajv
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/npm/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.github/tools/ajv/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Every shell test suite
         run: |
-          suites=$(find . -path ./.git -prune -o -type f -name '*.test.sh' -print | sort)
+          suites=$(find . \( -path ./.git -o -name node_modules \) -prune -o -type f -name '*.test.sh' -print | sort)
           [ -n "$suites" ] || { echo "::error::no *.test.sh suite found"; exit 1; }
           failed=0
           for suite in $suites; do

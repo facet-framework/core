@@ -40,6 +40,16 @@ contract:
         own is not an unattributed fragment
       post_state:
         parts_without_header: 0
+    - id: no-chunk-exceeds-the-budget
+      statement: |
+        Given a facet or a generated article with a single line longer than
+        the chunk budget of 1400 bytes
+        When it is indexed
+        Then the line is cut into parts, never inside a character, and no
+        chunk holds more than 1400 bytes, so the budget bounds every
+        embedding request
+      post_state:
+        chunks_over_budget: 0
     - id: generated-documents-are-indexed-from-the-manifest
       statement: |
         Given a generation manifest naming articles produced from records
@@ -49,6 +59,16 @@ contract:
         the tree no longer holds is skipped rather than failing the run
       post_state:
         run_fails_on_stale_manifest: false
+    - id: manifest-paths-outside-the-repository-are-never-read
+      statement: |
+        Given a generation manifest whose subject path is absolute, contains
+        a '..' segment, reaches outside the repository through a symlink, or
+        names a FIFO or device
+        When the registry is indexed
+        Then that artifact is skipped like a missing one, and no byte of the
+        file it points at is chunked or sent to the embedding provider
+      post_state:
+        files_read_outside_repository: 0
     - id: the-same-registry-indexes-to-the-same-chunks
       statement: |
         Given a registry that has not changed
@@ -63,6 +83,15 @@ verification:
         - a-long-facet-splits-without-losing-its-subject
         - generated-documents-are-indexed-from-the-manifest
         - the-same-registry-indexes-to-the-same-chunks
+    - id: rag/chunk_test.go::TestManifestSubjectsOutsideTheRepositoryAreNotRead
+      proves:
+        - manifest-paths-outside-the-repository-are-never-read
+    - id: rag/chunk_test.go::TestOverlongLinesAreSplitWithinTheChunkBudget
+      proves:
+        - no-chunk-exceeds-the-budget
+    - id: internal/safepath/safepath_test.go
+      proves:
+        - manifest-paths-outside-the-repository-are-never-read
 lineage:
   owner:
     team: facet-framework

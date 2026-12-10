@@ -31,11 +31,25 @@ const TestUnmeasured = "unmeasured"
 
 // RunnerExecution reports a runner's exit code and file-level test states;
 // ReportProblem explains why its report could not provide usable evidence.
+// ExitExplained marks a nonzero exit of a runner executing record scenarios
+// that its fresh report accounts for: the scenario states and the runner's
+// fail_on decide the run's exit code instead of the runner's.
 type RunnerExecution struct {
 	Name          string            `json:"name"`
 	Exit          int               `json:"exit_code"`
+	ExitExplained bool              `json:"exit_explained,omitempty"`
 	Results       map[string]string `json:"files"`
 	ReportProblem string            `json:"report_problem,omitempty"`
+	reportRead    bool
+}
+
+// DecidingExit is the runner exit code that decides the run: its own exit,
+// unless the scenario states of its fresh report explain it.
+func (r RunnerExecution) DecidingExit() int {
+	if r.ExitExplained {
+		return 0
+	}
+	return r.Exit
 }
 
 // FeatureTestResult combines the execution states of a record's referenced test
@@ -164,7 +178,7 @@ func GitTreeState(root string) (head string, dirty bool, err error) {
 func (r TestExecution) HasUnmeasuredSpec() bool {
 	for _, feature := range r.Features {
 		for _, scenario := range feature.Scenarios {
-			if scenario.State == TestUnmeasured {
+			if scenario.State == TestUnmeasured && scenario.Source == "" {
 				return true
 			}
 		}
@@ -177,6 +191,12 @@ func (r TestExecution) HasUnmeasured() bool {
 	for _, feature := range r.Features {
 		if feature.State == TestUnmeasured {
 			return true
+		}
+		// A failed feature can still hide scenarios that never ran.
+		for _, scenario := range feature.Scenarios {
+			if scenario.Source != "" && (scenario.State == TestNotRun || scenario.State == TestUnmeasured) {
+				return true
+			}
 		}
 	}
 	for _, discovered := range r.Discovery.Runners {
@@ -206,8 +226,8 @@ func (r TestExecution) HasUnmeasured() bool {
 // Drift and measured file failures use 1 only when all runner exits were zero.
 func (r TestExecution) ExitCode() int {
 	for _, runner := range r.Runners {
-		if runner.Exit != 0 {
-			return runner.Exit
+		if code := runner.DecidingExit(); code != 0 {
+			return code
 		}
 	}
 	if r.InputProblem != "" {
@@ -228,7 +248,7 @@ func (r TestExecution) ExitCode() int {
 			return 1
 		}
 		for _, scenario := range f.Scenarios {
-			if scenario.State == TestDiverged {
+			if scenario.State == TestDiverged || scenario.fails {
 				return 1
 			}
 		}
@@ -353,7 +373,7 @@ func prepareReport(path string) (func() error, error) {
 	}, nil
 }
 
-func executeRunner(ctx context.Context, root, name string, r Runner, files, protectedFiles []string, specFiles []*specTestFile, stdout, stderr io.Writer) (execution RunnerExecution, err error) {
+func executeRunner(ctx context.Context, root, name string, r Runner, files, protectedFiles []string, scenarios scenarioRun, stdout, stderr io.Writer) (execution RunnerExecution, err error) {
 	execution = RunnerExecution{Name: name, Results: map[string]string{}}
 	cwd := filepath.Join(root, r.Cwd)
 	// Recheck cwd immediately before executing; discovery may have been absent.
@@ -408,8 +428,11 @@ func executeRunner(ctx context.Context, root, name string, r Runner, files, prot
 			}
 		}()
 	}
-	command := testListCommand(ctx, r.Command, specTestPaths(specFiles)...)
+	command := testListCommand(ctx, r.Command, scenarios.args...)
 	command.Dir = cwd
+	if len(scenarios.env) > 0 {
+		command.Env = append(os.Environ(), scenarios.env...)
+	}
 	command.Stdout = stdout
 	command.Stderr = stderr
 	if e = command.Run(); e != nil {
@@ -440,12 +463,13 @@ func executeRunner(ctx context.Context, root, name string, r Runner, files, prot
 	} else if r.Report == "go-json" {
 		execution.Results, e = parseGoJSONResults(root, data, files)
 	} else if r.Report == "cucumber-json" {
-		execution.Results, e = parseCucumberResults(root, cwd, data, files, specFiles...)
+		execution.Results, e = parseCucumberResults(root, cwd, data, files, scenarios.files...)
 	}
 	if e != nil {
 		execution.Results = map[string]string{}
 		execution.ReportProblem = "file results not measured: " + e.Error()
 	} else {
+		execution.reportRead = true
 		missing, incomplete := []string{}, []string{}
 		for _, file := range files {
 			switch execution.Results[file] {
@@ -465,7 +489,7 @@ func executeRunner(ctx context.Context, root, name string, r Runner, files, prot
 		if len(incomplete) > 0 {
 			problems = append(problems, "skipped or incomplete file evidence for: "+strings.Join(incomplete, ", "))
 		}
-		if len(files) == 0 && len(specFiles) == 0 {
+		if len(files) == 0 && len(scenarios.files) == 0 {
 			problems = append(problems, "file results not measured: discovery supplied no files; configure a successful list command")
 		}
 		execution.ReportProblem = strings.Join(problems, "; ")
@@ -619,6 +643,9 @@ func ExecuteTests(ctx context.Context, cfg *Config, reg Registry, selected strin
 		specPlan, specResults, cleanup = prepareSpecTests(ctx, reg, records, selected)
 		defer cleanup()
 	}
+	scenarioPlan := prepareScenarioPlan(root, reg, records, runners, discovery)
+	defer scenarioPlan.cleanup()
+	result.Discovery.Findings = append(result.Discovery.Findings, scenarioPlan.findings...)
 	protected := map[string]bool{ConfigName: true, "go.mod": true}
 	if hasSpec {
 		protected[spec.LockName] = true
@@ -689,8 +716,17 @@ func ExecuteTests(ctx context.Context, cfg *Config, reg Registry, selected strin
 				}
 			}
 		}
-		execution, e := executeRunner(ctx, runnerRoot, d.Name, r, runnerFiles, runnerProtected, specPlan[d.Name], stdout, stderr)
-		markSpecReportUnavailable(specPlan[d.Name], execution.ReportProblem)
+		run := scenarioRun{args: specTestPaths(specPlan[d.Name]), files: specPlan[d.Name]}
+		if extra := scenarioPlan.runs[d.Name]; extra != nil {
+			run.args = append(run.args, extra.args...)
+			run.files = append(run.files, extra.files...)
+			run.env, run.records = extra.env, extra.records
+		}
+		execution, e := executeRunner(ctx, runnerRoot, d.Name, r, runnerFiles, runnerProtected, run, stdout, stderr)
+		markSpecReportUnavailable(run.files, execution.ReportProblem)
+		if execution.Exit != 0 && execution.reportRead && len(run.records) > 0 && ctx.Err() == nil {
+			execution.ExitExplained = run.explainsExit(execution.Results)
+		}
 		if repository != "" {
 			portable := map[string]string{}
 			for path, state := range execution.Results {
@@ -728,6 +764,7 @@ func ExecuteTests(ctx context.Context, cfg *Config, reg Registry, selected strin
 	if e := validateInputs(); e != nil {
 		return result, rejectChanged(e)
 	}
+	scenarioPlan.finalize()
 	for _, rec := range records {
 		feature := FeatureTestResult{ID: rec.ID, State: TestUnmeasured, Files: map[string]string{}}
 		verification, _ := rec.Fields["verification"].(map[string]any)
@@ -751,6 +788,9 @@ func ExecuteTests(ctx context.Context, cfg *Config, reg Registry, selected strin
 			}
 		}
 		for _, scenario := range specResults[rec.ID] {
+			feature.Scenarios = append(feature.Scenarios, *scenario)
+		}
+		for _, scenario := range scenarioPlan.results[rec.ID] {
 			feature.Scenarios = append(feature.Scenarios, *scenario)
 		}
 		hasScenarioEvidence := slices.ContainsFunc(feature.Scenarios, func(s ScenarioTestResult) bool {

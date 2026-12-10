@@ -174,6 +174,27 @@ contract:
         When FACET validates the record
         Then supported relative image and video paths pass validation
         And absolute paths, parent traversal and unsupported formats are reported as schema errors
+    - id: labels-are-schema-checked
+      statement: |
+        Given a record or a contract scenario with a label
+        When FACET validates the record
+        Then a single-line label of 1 to 120 characters passes validation
+        And an empty label, a label that is not a string, a label with
+        leading or trailing whitespace or a line break, and a label longer
+        than 120 characters are reported as schema errors
+        And an empty label is reported once
+    - id: record-files-resolve-inside-the-repository
+      statement: |
+        Given a record file that is a symbolic link to a file outside the repository, or a FIFO, device or socket named like a record
+        When FACET loads the registry's records
+        Then loading fails with an error naming the file, without reading it or blocking on it
+        And a record linked to a file inside the repository is still read
+    - id: record-decoding-is-bounded
+      statement: |
+        Given a record file above 1 MiB, or a record, extension, glossary, taxonomy, variant map, configuration or other committed YAML document nested deeper than 64 levels or holding more than a million nodes once its aliases are expanded
+        When FACET loads it
+        Then loading fails with an error naming the limit
+        And a record with anchors, aliases or merge keys within those limits is still read
 verification:
   integration_tests:
     - id: "cli/spec_update_cmd_test.go::TestSpecUpdateAndLintRootCommands"
@@ -205,6 +226,9 @@ verification:
     - id: registry/anchor_proves_test.go
       proves:
         - anchored-record-with-no-scenarios-is-a-warning
+    - id: registry/label_test.go
+      proves:
+        - labels-are-schema-checked
     - id: registry/owner_unknown_test.go
       proves:
         - an-unknown-owner-is-a-warning
@@ -221,6 +245,33 @@ verification:
         - lint-reports-registry-integrity
         - warnings-never-fail
         - prose-is-not-source
+    - id: "registry/confinement_test.go::TestRecordDiscoveryRefusesALinkOutOfTheRepository"
+      proves:
+        - record-files-resolve-inside-the-repository
+    - id: "registry/confinement_test.go::TestRecordDiscoveryFollowsALinkInsideTheRepository"
+      proves:
+        - record-files-resolve-inside-the-repository
+    - id: "registry/confinement_unix_test.go::TestRecordDiscoveryRefusesAFIFOWithoutOpeningIt"
+      proves:
+        - record-files-resolve-inside-the-repository
+    - id: "corpus/confinement_test.go::TestBuildRefusesARecordLinkedOutOfTheRepository"
+      proves:
+        - record-files-resolve-inside-the-repository
+    - id: "registry/confinement_test.go::TestRecordLoadingBoundsSizeAndAliasExpansion"
+      proves:
+        - record-decoding-is-bounded
+    - id: internal/yamlguard/yamlguard_test.go
+      proves:
+        - record-decoding-is-bounded
+    - id: "registry/confinement_test.go::TestEveryCommittedYAMLDocumentIsDecodedWithinTheLimits"
+      proves:
+        - record-decoding-is-bounded
+    - id: "cli/hook_readcontext_link_test.go::TestReadContextFollowsARecordLinkedInsideTheRepository"
+      proves:
+        - record-files-resolve-inside-the-repository
+    - id: internal/safepath/safepath_test.go
+      proves:
+        - record-files-resolve-inside-the-repository
 lineage:
   owner:
     team: facet-framework

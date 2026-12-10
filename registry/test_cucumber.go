@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	gherkin "github.com/cucumber/gherkin/go/v41"
@@ -80,7 +81,11 @@ func cucumberFileResults(root, cwd string, features []cucumberFeature, files []s
 				if _, exists := observed[file][element.Line]; exists {
 					duplicates[file] = true
 				}
-				observed[file][element.Line] = append(append([]cucumberStep{}, background...), element.Steps...)
+				// Some formatters put hooks in the step array; a hidden step
+				// without a source line is a hook, not a missing source step.
+				observed[file][element.Line] = slices.DeleteFunc(append(append([]cucumberStep{}, background...), element.Steps...), func(step cucumberStep) bool {
+					return step.Hidden && step.Line == 0
+				})
 				background = nil
 			}
 			if element.Type != "background" {

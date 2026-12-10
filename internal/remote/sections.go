@@ -11,6 +11,8 @@ import (
 type recordSection struct {
 	Name              string
 	Start, End, Lines int
+	// size is the encoded size of the section text.
+	size int
 }
 
 // AST positions select exact source bytes. Scalar contents cannot introduce keys.
@@ -45,7 +47,7 @@ func splitRecordSections(data string) ([]recordSection, error) {
 		if len(text) > 0 && !strings.HasSuffix(text, "\n") {
 			lines++
 		}
-		sections = append(sections, recordSection{name, start, end, lines})
+		sections = append(sections, recordSection{Name: name, Start: start, End: end, Lines: lines})
 	}
 	for i, value := range mapping.Values {
 		key, ok := value.Key.(*ast.StringNode)

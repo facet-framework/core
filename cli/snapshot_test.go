@@ -123,6 +123,39 @@ func TestSnapshotWritesTheRemoteWithoutCredentials(t *testing.T) {
 	}
 }
 
+// Only a network remote's scheme, host, port and repository path leave the
+// machine. Credentials in any URL part and local origins stay behind.
+func TestSnapshotPublishesOnlyANetworkRemoteIdentity(t *testing.T) {
+	root := snapshotRepo(t)
+	if out, err := exec.Command("git", "-C", root, "remote", "add", "origin", "https://github.com/acme/widgets.git").CombinedOutput(); err != nil {
+		t.Skipf("git is unavailable here: %v (%s)", err, out)
+	}
+	for _, tc := range []struct{ remote, want string }{
+		{"https://github.com/acme/widgets.git?token=s3cret", "https://github.com/acme/widgets.git"},
+		{"https://github.com/acme/widgets.git#s3cret", "https://github.com/acme/widgets.git"},
+		{"https://bot:s3cret@evil@github.com/acme/widgets.git", "https://github.com/acme/widgets.git"},
+		{"ssh://git:s3cret@git.example.com:2222/acme/widgets.git", "ssh://git.example.com:2222/acme/widgets.git"},
+		{"git@github.com:acme/widgets.git", "github.com:acme/widgets.git"},
+		{"bot:s3cret@github.com:acme/widgets.git", ""},
+		{"file:///home/someone/private/widgets.git", ""},
+		{"/home/someone/private/widgets.git", ""},
+		{"../widgets.git", ""},
+		{"https://localhost/acme/widgets.git", ""},
+		{"https://127.0.0.1:8443/acme/widgets.git", ""},
+		{"https://10.1.2.3/acme/widgets.git", ""},
+		{"ext::sh -c s3cret", ""},
+		{"custom-helper::https://github.com/acme/widgets.git", ""},
+	} {
+		if out, err := exec.Command("git", "-C", root, "remote", "set-url", "origin", tc.remote).CombinedOutput(); err != nil {
+			t.Fatalf("set-url %q: %v (%s)", tc.remote, err, out)
+		}
+		env := runSnapshot(t, root)
+		if env.Origin.Remote != tc.want {
+			t.Errorf("remote %q was written as %q, want %q", tc.remote, env.Origin.Remote, tc.want)
+		}
+	}
+}
+
 // A directory without records is refused by name, and no file is left that a
 // pipeline could upload as an empty registry.
 func TestSnapshotRefusesAProjectWithoutRecords(t *testing.T) {

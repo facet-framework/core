@@ -277,6 +277,10 @@ func (s *lspServer) serve(in io.Reader, out io.Writer) error {
 	}
 }
 
+// maxLSPContentLength bounds the body a single frame may announce, so a bogus
+// Content-Length cannot force a huge allocation.
+const maxLSPContentLength = 64 << 20
+
 func readMessage(r *bufio.Reader) ([]byte, error) {
 	length := -1
 	for {
@@ -298,6 +302,9 @@ func readMessage(r *bufio.Reader) ([]byte, error) {
 	}
 	if length < 0 {
 		return nil, fmt.Errorf("message without Content-Length")
+	}
+	if length > maxLSPContentLength {
+		return nil, fmt.Errorf("Content-Length %d exceeds the %d byte limit", length, maxLSPContentLength)
 	}
 	body := make([]byte, length)
 	if _, err := io.ReadFull(r, body); err != nil {
@@ -861,7 +868,7 @@ func (s *lspServer) rename(raw json.RawMessage) any {
 	// Edits before renames throughout: every edit above targets a path that
 	// has not moved yet, so all content changes must land before any file
 	// move does.
-	changes := make([]any, 0, len(order)+len(renames))
+	var changes []any
 	for _, uri := range order {
 		changes = append(changes, textDocumentEdit{
 			TextDocument: versionedTextDocumentIdentifier{URI: uri},

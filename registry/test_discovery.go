@@ -10,28 +10,50 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/facet-framework/core/internal/yamlguard"
 	"github.com/goccy/go-yaml"
 )
 
 // Runner declares commands; discovery never executes Command or reads reports.
+// Scenarios "record" makes execution materialise the registry's record
+// scenarios as temporary Cucumber features for this runner; FeaturesDir places
+// them below the runner's working directory instead of the system temporary
+// directory. FailOn names the scenario states that fail the run.
 type Runner struct {
-	Repository string `yaml:"repository"`
-	Cwd        string `yaml:"cwd"`
-	Command    string `yaml:"command"`
-	List       string `yaml:"list"`
-	ListFormat string `yaml:"list_format"`
-	Report     string `yaml:"report"`
-	ReportFile string `yaml:"report_file"`
+	Repository  string   `yaml:"repository"`
+	Cwd         string   `yaml:"cwd"`
+	Command     string   `yaml:"command"`
+	List        string   `yaml:"list"`
+	ListFormat  string   `yaml:"list_format"`
+	Report      string   `yaml:"report"`
+	ReportFile  string   `yaml:"report_file"`
+	Scenarios   string   `yaml:"scenarios"`
+	FeaturesDir string   `yaml:"features_dir"`
+	FailOn      []string `yaml:"fail_on"`
+}
+
+// failsOn reports whether a scenario state measured by this runner fails the
+// run. A failure always does; unproven (which covers not-run) only when the
+// runner lists it.
+func (r Runner) failsOn(state string) bool {
+	switch state {
+	case TestFailed:
+		return true
+	case TestUnproven, TestNotRun:
+		return slices.Contains(r.FailOn, TestUnproven)
+	}
+	return false
 }
 
 // Existing configuration sections retain their established tolerant decoding;
 // runner declarations reject unknown fields so a misspelled list cannot hide.
 func validateRunnerFields(data []byte) error {
 	var fields map[string]any
-	if err := yaml.Unmarshal(data, &fields); err != nil {
+	if err := yamlguard.Unmarshal(data, &fields); err != nil {
 		return err
 	}
 	blocks := []any{fields["runners"]}
@@ -49,7 +71,7 @@ func validateRunnerFields(data []byte) error {
 			return err
 		}
 		var runners map[string]Runner
-		if err = yaml.UnmarshalWithOptions(encoded, &runners, yaml.Strict()); err != nil {
+		if err = yamlguard.UnmarshalWithOptions(encoded, &runners, yaml.Strict()); err != nil {
 			return err
 		}
 	}
@@ -67,7 +89,31 @@ func validateRunners(runners map[string]Runner) error {
 		if r.ListFormat != "" && strings.TrimSpace(r.List) == "" {
 			return fmt.Errorf("runner %q: list_format requires a list command", name)
 		}
-		for _, p := range []string{r.Cwd, r.ReportFile} {
+		if r.Scenarios != "" && r.Scenarios != "record" {
+			return fmt.Errorf("runner %q: unsupported scenarios %q; use record", name, r.Scenarios)
+		}
+		if r.Scenarios != "" && r.Report != "cucumber-json" {
+			return fmt.Errorf("runner %q: scenarios requires report cucumber-json", name)
+		}
+		if r.FeaturesDir != "" && r.Scenarios == "" {
+			return fmt.Errorf("runner %q: features_dir requires scenarios", name)
+		}
+		if r.FailOn != nil {
+			if r.Report != "cucumber-json" {
+				return fmt.Errorf("runner %q: fail_on requires report cucumber-json", name)
+			}
+			seen := map[string]bool{}
+			for _, state := range r.FailOn {
+				if state != TestFailed && state != TestUnproven || seen[state] {
+					return fmt.Errorf("runner %q: fail_on takes failed and optionally unproven, each once", name)
+				}
+				seen[state] = true
+			}
+			if !seen[TestFailed] {
+				return fmt.Errorf("runner %q: fail_on must include failed", name)
+			}
+		}
+		for _, p := range []string{r.Cwd, r.ReportFile, r.FeaturesDir} {
 			if p != "" && (filepath.IsAbs(p) || filepath.Clean(p) == ".." || strings.HasPrefix(filepath.Clean(p), ".."+string(filepath.Separator))) {
 				return fmt.Errorf("runner %q path %q must stay within repository", name, p)
 			}
@@ -133,7 +179,7 @@ func readTestBaseline(path string) (testBaseline, error) {
 	if err != nil {
 		return b, err
 	}
-	err = yaml.UnmarshalWithOptions(data, &b, yaml.Strict())
+	err = yamlguard.UnmarshalWithOptions(data, &b, yaml.Strict())
 	if b.Runners == nil {
 		b.Runners = map[string][]string{}
 	}
@@ -519,4 +565,71 @@ func testScopeFeatures(cfg *Config, reg Registry) ([]Record, error) {
 		}
 	}
 	return selected, nil
+}
+
+// LocalRunnersName is the ignored file that adds runners for one checkout, in
+// the same shape as the runners of .facetrc.yaml, so a local test setup stays
+// out of the shared configuration.
+const LocalRunnersName = ".facet/runners.local.yaml"
+
+// mergeLocalRunners adds the runners of LocalRunnersName to cfg. A runner name
+// the committed configuration already declares is an error rather than an
+// override: one name must not mean two commands on two machines.
+func mergeLocalRunners(cfg *Config, root string) error {
+	path := filepath.Join(root, filepath.FromSlash(LocalRunnersName))
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if out, e := gitOutput(root, nil, "ls-files", "--", LocalRunnersName); e == nil && strings.TrimSpace(string(out)) != "" {
+		return fmt.Errorf("%s holds runners for one checkout and must be ignored, not tracked", LocalRunnersName)
+	}
+	var local struct {
+		Runners    map[string]Runner `yaml:"runners"`
+		Registries map[string]struct {
+			Runners map[string]Runner `yaml:"runners"`
+		} `yaml:"registries"`
+	}
+	if err := yamlguard.UnmarshalWithOptions(data, &local, yaml.Strict()); err != nil {
+		return fmt.Errorf("%s: %w", LocalRunnersName, err)
+	}
+	add := func(into map[string]Runner, from map[string]Runner, registry string) (map[string]Runner, error) {
+		if err := validateRunners(from); err != nil {
+			return nil, fmt.Errorf("%s: %w", LocalRunnersName, err)
+		}
+		if into == nil && len(from) > 0 {
+			into = map[string]Runner{}
+		}
+		for name, runner := range from {
+			if _, exists := into[name]; exists {
+				return nil, fmt.Errorf("%s: runner %q is already declared in %s%s; choose another name", LocalRunnersName, name, ConfigName, registry)
+			}
+			into[name] = runner
+		}
+		return into, nil
+	}
+	if !cfg.MultiRegistry() {
+		if len(local.Registries) > 0 {
+			return fmt.Errorf("%s: registries requires a registries block in %s; declare top-level runners instead", LocalRunnersName, ConfigName)
+		}
+		cfg.Runners, err = add(cfg.Runners, local.Runners, "")
+		return err
+	}
+	if len(local.Runners) > 0 {
+		return fmt.Errorf("%s: %s declares registries; declare runners under registries.<name>.runners", LocalRunnersName, ConfigName)
+	}
+	for name, block := range local.Registries {
+		entry, ok := cfg.Registries[name]
+		if !ok {
+			return fmt.Errorf("%s: unknown registry %q", LocalRunnersName, name)
+		}
+		if entry.Runners, err = add(entry.Runners, block.Runners, fmt.Sprintf(" (registry %q)", name)); err != nil {
+			return err
+		}
+		cfg.Registries[name] = entry
+	}
+	return nil
 }

@@ -6,10 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	facet "github.com/facet-framework/core/registry"
 )
 
 func fixture(t *testing.T) (string, Config) {
@@ -448,7 +451,9 @@ func TestSourceSymlinkEscape(t *testing.T) {
 	if read(t, inside) != body {
 		t.Fatal("symlink fixture unreadable")
 	}
-	if _, e := Collect(r); e == nil || !strings.Contains(e.Error(), "source symlink outside root") {
+	// The registry refuses the link while discovering records; the site's
+	// own source check stays behind it for files the registry does not read.
+	if _, e := Collect(r); e == nil || (!strings.Contains(e.Error(), "source symlink outside root") && !errors.Is(e, facet.ErrRecordFile)) {
 		t.Fatal("external record not rejected", e)
 	}
 }
@@ -826,5 +831,31 @@ func TestSiteTextIsEnglishByDefaultAndGermanUnderDe(t *testing.T) {
 	topics = topicViews(Config{}, []FeatureView{{Topic: "other"}})
 	if len(topics) != 1 || topics[0].Topic.Title != "Other features" {
 		t.Fatalf("default 'other' topic = %+v", topics)
+	}
+}
+
+func TestReferenceCatalogTitlesAFeatureByItsLabel(t *testing.T) {
+	r, c := fixture(t)
+	c.Mode = "reference"
+	c.Catalog = true
+	path := filepath.Join(r, "docs/facets/features/demo/start/first.yaml")
+	put(t, path, strings.Replace(read(t, path), "id: demo/start/first\n", "id: demo/start/first\nlabel: Ouvrir l'espace de travail\n", 1))
+
+	views := featureCatalog(inventory(t, r), c)
+	if len(views) != 1 || views[0].Title != "Ouvrir l'espace de travail" {
+		t.Fatalf("the record label must title the feature, got %#v", views)
+	}
+	c.FeatureLabels = map[string]FeatureLabel{"demo/start/first": {Title: "Configured title"}}
+	if views := featureCatalog(inventory(t, r), c); views[0].Title != "Configured title" {
+		t.Fatalf("a configured feature title must win over the record label, got %q", views[0].Title)
+	}
+}
+
+func TestReferenceCatalogTitlesAnUnlabelledFeatureFromItsID(t *testing.T) {
+	r, c := fixture(t)
+	c.Mode = "reference"
+	c.Catalog = true
+	if views := featureCatalog(inventory(t, r), c); len(views) != 1 || views[0].Title != "First" {
+		t.Fatalf("without a label the title comes from the id, got %#v", views)
 	}
 }

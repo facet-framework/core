@@ -73,7 +73,14 @@ contract:
         Given a login shell whose PATH does or does not reach facet
         When binary.on-shell-path is measured
         Then the answer comes from running that shell with command -v facet,
-        and a facet of another version is red
+        and a facet in a cached install of another version is red
+    - id: a-binary-found-on-the-path-is-never-run
+      statement: |
+        Given a login shell whose PATH finds a facet that is neither this
+        binary, nor the selected pointer, nor a file in a cached install
+        When binary.on-shell-path is measured
+        Then that file is not executed, the state is unmeasured, and the
+        finding names the file and says how to compare its version
     - id: the-servers-answer-a-handshake
       statement: |
         Given a project
@@ -144,6 +151,7 @@ verification:
         - what-cannot-be-measured-here-is-never-ok
         - the-binary-and-its-pointer-are-compared-with-the-running-version
         - the-login-shell-is-asked-not-the-subprocess
+        - a-binary-found-on-the-path-is-never-run
         - the-servers-answer-a-handshake
         - optional-parts-are-absent-or-measured
         - a-commented-lint-line-is-not-a-pre-commit-gate

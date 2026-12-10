@@ -70,6 +70,18 @@ contract:
         syntax rather than claiming an implementation
       post_state:
         diagnostics: []
+    - id: oversized-frame-is-refused
+      statement: |
+        Given a message header announcing a negative, unparsable or oversized
+        Content-Length
+        When the server reads the frame
+        Then it refuses the frame with an error instead of allocating a buffer
+        of the announced size
+verification:
+  unit_tests:
+    - id: "cli/lsp_test.go::TestReadMessageRefusesAnOversizedOrNegativeContentLength"
+      proves:
+        - oversized-frame-is-refused
 lineage:
   owner:
     team: facet-framework

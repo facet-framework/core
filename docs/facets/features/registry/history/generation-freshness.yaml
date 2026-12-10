@@ -69,6 +69,17 @@ contract:
         rather than a broken build
       post_state:
         exit_code: 0
+    - id: manifest-paths-are-checked-only-inside-the-repository
+      statement: |
+        Given a generation manifest whose subject or input path is absolute,
+        contains '..', leads outside the repository through a symlink, or
+        names a FIFO or device, or whose feature is not a canonical id
+        When 'facet docs check' runs
+        Then that subject counts as missing, that input as unreadable and
+        that feature as orphaned, without the file being opened or hashed,
+        and the check returns rather than waiting on the file
+      post_state:
+        files_opened_outside_repository: 0
 verification:
   unit_tests:
     - id: registry/facet_test.go
@@ -78,6 +89,9 @@ verification:
         - added-anchor-is-stale
         - deleted-record-is-orphaned
         - checkout-does-not-invalidate
+    - id: registry/provenance_test.go::TestCheckManifestStaysInsideTheRepository
+      proves:
+        - manifest-paths-are-checked-only-inside-the-repository
 lineage:
   owner:
     team: facet-framework

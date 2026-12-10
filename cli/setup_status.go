@@ -373,17 +373,48 @@ func checkBinaryOnShellPath(e *statusEnv) statusRow {
 	if pointer, err := currentPointerBinary(); err == nil && foundReal == realPath(pointer) {
 		return row(id, stateOK, "your login shell finds the current binary at "+found, evidence)
 	}
-	// A different file can still be the same release. Ask it.
-	if !unknownBuildVersion(e.version) {
-		ctx, cancel := context.WithTimeout(context.Background(), shellProbeTimeout)
-		defer cancel()
-		said, _ := exec.CommandContext(ctx, found, "--version").Output()
-		if strings.Contains(string(said), strings.TrimPrefix(e.version, "v")) {
-			return row(id, stateOK, fmt.Sprintf("your login shell finds %s, a different file reporting %s", found, e.version), evidence+"; "+found+" --version")
+	// A different file is never executed: the login shell's PATH can name a
+	// project-controlled directory, and this report is read-only. A facet in
+	// a verified install under the cache is judged by its install.json.
+	if version, ok := installedVersion(foundReal); ok {
+		evidence += "; install.json beside " + foundReal
+		if unknownBuildVersion(e.version) {
+			return row(id, stateUnmeasured, "your login shell finds "+found+" ("+version+"), but this binary has no version to compare it with", evidence)
 		}
-		return row(id, stateRed, fmt.Sprintf("your login shell finds a different facet at %s, which does not report %s", found, e.version), evidence+"; "+found+" --version")
+		if strings.TrimPrefix(version, "v") == strings.TrimPrefix(e.version, "v") {
+			return row(id, stateOK, fmt.Sprintf("your login shell finds the installed %s at %s", e.version, found), evidence)
+		}
+		return row(id, stateRed, fmt.Sprintf("your login shell finds the installed %s at %s, not this binary's version %s", version, found, e.version), evidence)
 	}
-	return row(id, stateUnmeasured, "your login shell finds "+found+", but this binary has no version to compare it with", evidence)
+	return row(id, stateUnmeasured, "your login shell finds a different file at "+found+"; it is outside the facet install cache and was not run, so its version is unknown (run it with --version to compare)", evidence)
+}
+
+// installedVersion reads the version of a binary that lives in an install
+// directory of the facet cache, from the install.json the dispatcher writes
+// last. A file anywhere else has no metadata this report trusts.
+func installedVersion(binary string) (string, bool) {
+	dist := facetDistDir()
+	if dist == "" {
+		return "", false
+	}
+	if real, err := filepath.EvalSymlinks(dist); err == nil {
+		dist = real
+	}
+	rel, err := filepath.Rel(dist, binary)
+	if err != nil || rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." || filepath.IsAbs(rel) {
+		return "", false
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(binary), "install.json"))
+	if err != nil {
+		return "", false
+	}
+	var meta struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(raw, &meta) != nil || meta.Version == "" {
+		return "", false
+	}
+	return meta.Version, true
 }
 
 // ---------------------------------------------------------------------------
@@ -1030,7 +1061,10 @@ func checkUI(e *statusEnv) statusRow {
 
 func checkRAGIndex(e *statusEnv) statusRow {
 	return overRegistries(e, "rag.index", noRegistryHere, func(reg facet.Registry) regResult {
-		index := e.cfg.IndexPath(reg)
+		index, err := e.cfg.IndexPath(reg)
+		if err != nil {
+			return regResult{stateRed, err.Error(), "resolve embedding.index from " + facet.ConfigName}
+		}
 		evidence := "stat " + index + "; its mtime against the newest record's"
 		st, err := os.Stat(index)
 		if err != nil {

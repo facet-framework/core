@@ -135,6 +135,12 @@ contract:
         many lines are added above — a fixed line range could expose shell
         assignments as documentation instead of following the comment
         boundary
+    - id: init-never-writes-through-a-link
+      statement: |
+        Given a project in which a directory the scaffold writes into, or one of its parents, is a symbolic link
+        When facet init runs, with or without --force
+        Then it refuses before writing anything and names the link
+        And the tree the link points at is unchanged
 verification:
   unit_tests:
     - id: cli/scaffold/scaffold_test.go
@@ -155,6 +161,12 @@ verification:
         - a-release-build-pins-its-own-version
         - an-unknown-option-is-refused
         - an-unusable-target-is-refused-before-the-first-write
+    - id: "cli/scaffold/confinement_test.go::TestInitRefusesToWriteThroughALinkedScaffoldDirectory"
+      proves:
+        - init-never-writes-through-a-link
+    - id: "cli/scaffold/confinement_test.go::TestInitStillWritesIntoAProjectWithoutLinks"
+      proves:
+        - init-never-writes-through-a-link
 lineage:
   owner:
     team: facet-framework

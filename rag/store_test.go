@@ -230,3 +230,50 @@ func itoa(n int) string {
 	}
 	return string(b)
 }
+
+// A loaded index is repository input. Its declared lengths and dimensions are
+// checked against the bytes really there before anything is allocated, and
+// every byte must be accounted for.
+func TestLoadRefusesIndexesWhoseHeaderDoesNotMatchTheFile(t *testing.T) {
+	good, err := NewStore("local", "test", "", []Chunk{{ID: "one"}}, [][]float32{{1, 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded bytes.Buffer
+	if err := good.write(&encoded); err != nil {
+		t.Fatal(err)
+	}
+
+	prefix := func(headLen, metaLen uint32) []byte {
+		body := []byte(magic)
+		body = binary.LittleEndian.AppendUint32(body, formatVersion)
+		body = binary.LittleEndian.AppendUint32(body, headLen)
+		return binary.LittleEndian.AppendUint32(body, metaLen)
+	}
+	withHeader := func(head string, trailing []byte) []byte {
+		meta := `[{"id":"one","kind":"doc","facet":"article","path":"a","text":"t"}]`
+		body := prefix(uint32(len(head)), uint32(len(meta)))
+		body = append(body, head...)
+		body = append(body, meta...)
+		return append(body, trailing...)
+	}
+	cases := map[string][]byte{
+		"huge section lengths": prefix(math.MaxUint32, math.MaxUint32),
+		"huge dimension":       withHeader(`{"dim":2147483647,"count":1}`, make([]byte, 8)),
+		"negative dimension":   withHeader(`{"dim":-2,"count":1}`, make([]byte, 8)),
+		"dimension over limit": withHeader(`{"dim":`+itoa(MaxDimensions+1)+`,"count":1}`, make([]byte, 4*(MaxDimensions+1))),
+		"trailing bytes":       append(append([]byte(nil), encoded.Bytes()...), 0, 0, 0, 0),
+		"non-finite vector":    withHeader(`{"dim":1,"count":1}`, binary.LittleEndian.AppendUint32(nil, math.Float32bits(float32(math.NaN())))),
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "index.bin")
+			if err := os.WriteFile(path, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadStore(path); err == nil {
+				t.Fatal("a malformed index was loaded")
+			}
+		})
+	}
+}
