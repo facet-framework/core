@@ -384,43 +384,43 @@
       "role": "compiled-runtime",
       "verbatim_files": [
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/LICENSE",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/LICENSE",
           "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/PATENTS",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/PATENTS",
           "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Fcrypto/LICENSE",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Fcrypto/LICENSE",
           "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Fcrypto/PATENTS",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Fcrypto/PATENTS",
           "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Fnet/LICENSE",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Fnet/LICENSE",
           "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Fnet/PATENTS",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Fnet/PATENTS",
           "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Fsys/LICENSE",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Fsys/LICENSE",
           "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Fsys/PATENTS",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Fsys/PATENTS",
           "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Ftext/LICENSE",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Ftext/LICENSE",
           "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
         },
         {
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/src%2Fvendor%2Fgolang.org%2Fx%2Ftext/PATENTS",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/src%2Fvendor%2Fgolang.org%2Fx%2Ftext/PATENTS",
           "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
         },
         {
@@ -529,7 +529,7 @@
             "src/vendor/golang.org/x/sys/cpu/runtime_auxv.go",
             "src/vendor/golang.org/x/sys/cpu/runtime_auxv_go121.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/03712c45df6b3bb39a18dbd69aac34d77a2a7a6d2e6ff0493520afddde00099d.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/03712c45df6b3bb39a18dbd69aac34d77a2a7a6d2e6ff0493520afddde00099d.txt",
           "sha256": "03712c45df6b3bb39a18dbd69aac34d77a2a7a6d2e6ff0493520afddde00099d"
         },
         {
@@ -538,7 +538,7 @@
             "src/crypto/internal/fips140/edwards25519/scalarmult.go",
             "src/crypto/internal/fips140/edwards25519/tables.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/13c06d3b2812002ff7af9df500b368f5e343812621485b9b19224b3ef2fbbd6b.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/13c06d3b2812002ff7af9df500b368f5e343812621485b9b19224b3ef2fbbd6b.txt",
           "sha256": "13c06d3b2812002ff7af9df500b368f5e343812621485b9b19224b3ef2fbbd6b"
         },
         {
@@ -678,7 +678,7 @@
             "src/vendor/golang.org/x/text/unicode/norm/readwriter.go",
             "src/vendor/golang.org/x/text/unicode/norm/trie.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/1822da101fb9c10291b4b1cbf72c9f3c38cbd4682197c5acbacd34e91cc832a4.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/1822da101fb9c10291b4b1cbf72c9f3c38cbd4682197c5acbacd34e91cc832a4.txt",
           "sha256": "1822da101fb9c10291b4b1cbf72c9f3c38cbd4682197c5acbacd34e91cc832a4"
         },
         {
@@ -701,6 +701,7 @@
             "src/os/signal/signal.go",
             "src/os/signal/signal_unix.go",
             "src/os/sys.go",
+            "src/os/user/lookup_windows.go",
             "src/path/filepath/symlink.go",
             "src/path/filepath/symlink_windows.go",
             "src/reflect/asm_amd64.s",
@@ -719,7 +720,7 @@
             "src/vendor/golang.org/x/crypto/internal/poly1305/poly1305.go",
             "src/vendor/golang.org/x/crypto/internal/poly1305/sum_asm.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/250effee69c8ae671bb2073e0d67f73425d0019609849a19be4d5b6d2ac080c3.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/250effee69c8ae671bb2073e0d67f73425d0019609849a19be4d5b6d2ac080c3.txt",
           "sha256": "250effee69c8ae671bb2073e0d67f73425d0019609849a19be4d5b6d2ac080c3"
         },
         {
@@ -994,14 +995,14 @@
             "src/unsafe/unsafe.go",
             "src/vendor/golang.org/x/net/dns/dnsmessage/message.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/2f6f3afd5d4b99fbf7e48af681d138b02cbd94106c56bec19c9fcbace884215d.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/2f6f3afd5d4b99fbf7e48af681d138b02cbd94106c56bec19c9fcbace884215d.txt",
           "sha256": "2f6f3afd5d4b99fbf7e48af681d138b02cbd94106c56bec19c9fcbace884215d"
         },
         {
           "origins": [
             "src/runtime/memmove_amd64.s"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/3f93c71a9a42426a11b7edb743f856e133f7411ccc02051f85249b431d24a67d.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/3f93c71a9a42426a11b7edb743f856e133f7411ccc02051f85249b431d24a67d.txt",
           "sha256": "3f93c71a9a42426a11b7edb743f856e133f7411ccc02051f85249b431d24a67d"
         },
         {
@@ -1064,21 +1065,21 @@
             "src/vendor/golang.org/x/text/secure/bidirule/bidirule.go",
             "src/vendor/golang.org/x/text/unicode/bidi/prop.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/4209cb68fd62f5ea0121689605328088a803d7a2b87584200e90a786b3ccdaab.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/4209cb68fd62f5ea0121689605328088a803d7a2b87584200e90a786b3ccdaab.txt",
           "sha256": "4209cb68fd62f5ea0121689605328088a803d7a2b87584200e90a786b3ccdaab"
         },
         {
           "origins": [
             "src/syscall/syscall_darwin.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/4255f3e14d19f3e67809945e46639ad4857375dc74f4481294f47171851f003e.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/4255f3e14d19f3e67809945e46639ad4857375dc74f4481294f47171851f003e.txt",
           "sha256": "4255f3e14d19f3e67809945e46639ad4857375dc74f4481294f47171851f003e"
         },
         {
           "origins": [
             "src/crypto/internal/fips140/edwards25519/scalar.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/4a098ba2f731604087db0c5fd1aaa850a910561422f2345c1aa56502bb3f728f.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/4a098ba2f731604087db0c5fd1aaa850a910561422f2345c1aa56502bb3f728f.txt",
           "sha256": "4a098ba2f731604087db0c5fd1aaa850a910561422f2345c1aa56502bb3f728f"
         },
         {
@@ -1154,7 +1155,7 @@
             "src/vendor/golang.org/x/net/http2/hpack/huffman.go",
             "src/vendor/golang.org/x/net/http2/hpack/tables.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/5b723d9eeff86191d0407da8d74ef0ea740d14d18a211dd0014bca76abd6b316.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/5b723d9eeff86191d0407da8d74ef0ea740d14d18a211dd0014bca76abd6b316.txt",
           "sha256": "5b723d9eeff86191d0407da8d74ef0ea740d14d18a211dd0014bca76abd6b316"
         },
         {
@@ -1321,7 +1322,7 @@
             "src/weak/doc.go",
             "src/weak/pointer.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/5e0610f8a277eeec6375f17188fa04fe0a7be0f3d936ac6dd059ebb25dfa9add.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/5e0610f8a277eeec6375f17188fa04fe0a7be0f3d936ac6dd059ebb25dfa9add.txt",
           "sha256": "5e0610f8a277eeec6375f17188fa04fe0a7be0f3d936ac6dd059ebb25dfa9add"
         },
         {
@@ -1387,14 +1388,14 @@
             "src/vendor/golang.org/x/crypto/cryptobyte/string.go",
             "src/vendor/golang.org/x/net/http/httpproxy/proxy.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/5e181398b0bf301b571bd8a1d3ceacb1bea645155090462fbfca276dd8f9d974.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/5e181398b0bf301b571bd8a1d3ceacb1bea645155090462fbfca276dd8f9d974.txt",
           "sha256": "5e181398b0bf301b571bd8a1d3ceacb1bea645155090462fbfca276dd8f9d974"
         },
         {
           "origins": [
             "src/crypto/md5/md5block_arm64.s"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/5ecbc4c7545c8d2892d03dd3c964e60f009a7ec11512daa24e18fb71f066f28c.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/5ecbc4c7545c8d2892d03dd3c964e60f009a7ec11512daa24e18fb71f066f28c.txt",
           "sha256": "5ecbc4c7545c8d2892d03dd3c964e60f009a7ec11512daa24e18fb71f066f28c"
         },
         {
@@ -1466,21 +1467,21 @@
             "src/vendor/golang.org/x/text/unicode/bidi/bracket.go",
             "src/vendor/golang.org/x/text/unicode/bidi/core.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/647e5f0692510acb111be9df241479cd584401ea18209516fc2e4b45ab2c042c.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/647e5f0692510acb111be9df241479cd584401ea18209516fc2e4b45ab2c042c.txt",
           "sha256": "647e5f0692510acb111be9df241479cd584401ea18209516fc2e4b45ab2c042c"
         },
         {
           "origins": [
             "src/vendor/golang.org/x/crypto/chacha20/xor.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/66ee80aa89851765b76e60f7aecb759036e9e09741d566cfd8fa1d848b743a0f.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/66ee80aa89851765b76e60f7aecb759036e9e09741d566cfd8fa1d848b743a0f.txt",
           "sha256": "66ee80aa89851765b76e60f7aecb759036e9e09741d566cfd8fa1d848b743a0f"
         },
         {
           "origins": [
             "src/math/mod.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/6b6edb214fa114ade8bdaa79175997850be01b5e48e2de5ab7a12b4eac76defc.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/6b6edb214fa114ade8bdaa79175997850be01b5e48e2de5ab7a12b4eac76defc.txt",
           "sha256": "6b6edb214fa114ade8bdaa79175997850be01b5e48e2de5ab7a12b4eac76defc"
         },
         {
@@ -1541,14 +1542,14 @@
             "src/slices/slices.go",
             "src/strings/clone.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/8509bff48b5b1df0a5df6c2ef0dc123def132d97911358ec33ad65d7de553de6.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/8509bff48b5b1df0a5df6c2ef0dc123def132d97911358ec33ad65d7de553de6.txt",
           "sha256": "8509bff48b5b1df0a5df6c2ef0dc123def132d97911358ec33ad65d7de553de6"
         },
         {
           "origins": [
             "src/crypto/internal/fips140/edwards25519/doc.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/963571562b5a3791a265bce01b0d0b8403a65deba1cf646a3acc5dcf5aae5a21.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/963571562b5a3791a265bce01b0d0b8403a65deba1cf646a3acc5dcf5aae5a21.txt",
           "sha256": "963571562b5a3791a265bce01b0d0b8403a65deba1cf646a3acc5dcf5aae5a21"
         },
         {
@@ -1585,7 +1586,7 @@
             "src/vendor/golang.org/x/sys/cpu/cpu_linux_noinit.go",
             "src/vendor/golang.org/x/sys/cpu/hwcap_linux.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/9ba83e2edf2e32da4343469c645ef61f41273a496547ff5b6914af50350d24e5.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/9ba83e2edf2e32da4343469c645ef61f41273a496547ff5b6914af50350d24e5.txt",
           "sha256": "9ba83e2edf2e32da4343469c645ef61f41273a496547ff5b6914af50350d24e5"
         },
         {
@@ -1667,7 +1668,7 @@
             "src/time/zoneinfo_goroot.go",
             "src/vendor/golang.org/x/sys/cpu/parse.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/abec6bb99a3aee3a1e1aa842d91a0d6bef723d466d07beebd8150a65ac12ce62.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/abec6bb99a3aee3a1e1aa842d91a0d6bef723d466d07beebd8150a65ac12ce62.txt",
           "sha256": "abec6bb99a3aee3a1e1aa842d91a0d6bef723d466d07beebd8150a65ac12ce62"
         },
         {
@@ -1676,7 +1677,7 @@
             "src/crypto/internal/fips140/edwards25519/field/fe.go",
             "src/crypto/internal/fips140/edwards25519/field/fe_generic.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/b64eef59826a8bf96e05fc46aea511ad24be66e4d069b214184d70e045355da1.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/b64eef59826a8bf96e05fc46aea511ad24be66e4d069b214184d70e045355da1.txt",
           "sha256": "b64eef59826a8bf96e05fc46aea511ad24be66e4d069b214184d70e045355da1"
         },
         {
@@ -1696,10 +1697,12 @@
             "src/crypto/internal/rand/random_fips140v1.28.go",
             "src/crypto/mldsa/mldsa.go",
             "src/crypto/mldsa/mldsa_fips140v1.26.go",
+            "src/crypto/tls/policy.go",
             "src/database/sql/internal/sql.go",
             "src/encoding/json/internal/jsonopts/options_format.go",
             "src/internal/cpu/cpu_arm64_windows.go",
             "src/internal/cpu/cpu_windows.go",
+            "src/internal/mediatype/mediatype.go",
             "src/internal/poll/fstatat_unix.go",
             "src/internal/runtime/atomic/linkname.go",
             "src/internal/runtime/maps/memhash_aes.go",
@@ -1723,7 +1726,7 @@
             "src/uuid/uuid.go",
             "src/vendor/golang.org/x/sys/cpu/cpu_windows.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/b92b65c757ccd5f49c4ea0aa42e647dc77fff05c61cc1e96ced0076b7bef2572.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/b92b65c757ccd5f49c4ea0aa42e647dc77fff05c61cc1e96ced0076b7bef2572.txt",
           "sha256": "b92b65c757ccd5f49c4ea0aa42e647dc77fff05c61cc1e96ced0076b7bef2572"
         },
         {
@@ -1795,7 +1798,7 @@
             "src/runtime/sys_darwin_arm64.go",
             "src/sync/runtime2.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/ce7e9bdf976bd6db9fef3389f7d676601225c7c1f6a8f6ca4ce70c574915595f.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/ce7e9bdf976bd6db9fef3389f7d676601225c7c1f6a8f6ca4ce70c574915595f.txt",
           "sha256": "ce7e9bdf976bd6db9fef3389f7d676601225c7c1f6a8f6ca4ce70c574915595f"
         },
         {
@@ -1888,7 +1891,7 @@
             "src/time/format.go",
             "src/unicode/utf16/utf16.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/def791192e397204d63523b32edba6e10514025da2df3f22bede6c9cca237313.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/def791192e397204d63523b32edba6e10514025da2df3f22bede6c9cca237313.txt",
           "sha256": "def791192e397204d63523b32edba6e10514025da2df3f22bede6c9cca237313"
         },
         {
@@ -1991,7 +1994,7 @@
             "src/vendor/golang.org/x/crypto/chacha20poly1305/fips140only_go1.26.go",
             "src/vendor/golang.org/x/net/dns/dnsmessage/svcb.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/df36ddddc53477f0f63c36fcc51cbc33bc4450303fd2a3589b55fcc0965421c8.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/df36ddddc53477f0f63c36fcc51cbc33bc4450303fd2a3589b55fcc0965421c8.txt",
           "sha256": "df36ddddc53477f0f63c36fcc51cbc33bc4450303fd2a3589b55fcc0965421c8"
         },
         {
@@ -2033,7 +2036,7 @@
             "src/vendor/golang.org/x/text/transform/transform.go",
             "src/vendor/golang.org/x/text/unicode/norm/transform.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/e75f16b40b4414bcbec749ef677bb33074a245c82c480e17b8d98c4b57eb1c50.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/e75f16b40b4414bcbec749ef677bb33074a245c82c480e17b8d98c4b57eb1c50.txt",
           "sha256": "e75f16b40b4414bcbec749ef677bb33074a245c82c480e17b8d98c4b57eb1c50"
         },
         {
@@ -2130,18 +2133,18 @@
             "src/vendor/golang.org/x/sys/cpu/cpu_gc_x86.s",
             "src/vendor/golang.org/x/sys/cpu/cpu_x86.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/eb5904901f2742890f717356d1ac9ba06624ac2375ce779cca9c57666f0642c2.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/eb5904901f2742890f717356d1ac9ba06624ac2375ce779cca9c57666f0642c2.txt",
           "sha256": "eb5904901f2742890f717356d1ac9ba06624ac2375ce779cca9c57666f0642c2"
         },
         {
           "origins": [
             "src/mime/multipart/multipart.go"
           ],
-          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.4/source-copyrights/efa2eff5976fb33d4357cb2d6d10878607c90942f542622f5b78e57d346003db.txt",
+          "path": "THIRD_PARTY_LICENSES/gotoolchain/Go%20runtime%20and%20standard%20library@go1.27.5/source-copyrights/efa2eff5976fb33d4357cb2d6d10878607c90942f542622f5b78e57d346003db.txt",
           "sha256": "efa2eff5976fb33d4357cb2d6d10878607c90942f542622f5b78e57d346003db"
         }
       ],
-      "version": "go1.27.4"
+      "version": "go1.27.5"
     }
   ],
   "schema_version": 1,
