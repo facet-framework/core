@@ -247,8 +247,21 @@ func TestSidecarSumMatchingManifestPasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode()&0o111 == 0 {
-		t.Fatal("VerifyPackage did not set the execute bit on the sidecar (§5 rule 7)")
+	if info.Mode()&0o111 != 0 {
+		t.Fatal("VerifyPackage changed the sidecar's mode; verification must change nothing")
+	}
+
+	// The host's installed copy is what becomes executable.
+	plugins := t.TempDir()
+	if err := facet.Install(plugins, "acme-notes", dir, manifest, nil, facet.InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(filepath.Join(plugins, "acme-notes", "acmed-"+platform))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&0o111 == 0 && runtime.GOOS != "windows" {
+		t.Fatal("Install did not set the execute bit on the installed sidecar")
 	}
 }
 

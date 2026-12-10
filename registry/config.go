@@ -11,9 +11,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/facet-framework/core/internal/safepath"
 	"github.com/facet-framework/core/internal/sourceview"
 	"github.com/facet-framework/core/internal/spec"
-	"github.com/goccy/go-yaml"
+	"github.com/facet-framework/core/internal/yamlguard"
 )
 
 // ConfigName is the project's committed FACET configuration.
@@ -85,6 +86,10 @@ type Config struct {
 	// for each suffix, the fields that live in <stem>.<suffix>.yaml. Absent
 	// means every field stays in the main record. See record_extensions.go.
 	Extensions ExtensionConfig `yaml:"extensions"`
+
+	// extensionProblems holds the malformed 'extensions' entries per registry
+	// ("" for the shared section); see extensionProblems.
+	extensionProblems map[string][]string
 
 	// Embedding configures one retrieval index shared by all project registries.
 	// Each indexed chunk retains its originating registry.
@@ -296,9 +301,13 @@ type EmbeddingConfig struct {
 	Dimensions int `yaml:"dimensions"`
 	// Batch is how many chunks go in one request. Zero uses the default.
 	Batch int `yaml:"batch"`
-	// Index is where the vectors are written, relative to the repository root.
-	// Empty puts them beside the generation manifest.
+	// Index is where the vectors are written, relative to the repository root
+	// and inside it. Empty puts them beside the generation manifest.
 	Index string `yaml:"index"`
+	// UserBaseURL is true when BaseURL was set by the user, through
+	// FACET_EMBEDDING_BASE_URL or --embed-url, rather than by the committed
+	// file. Such an origin is trusted with the key without further approval.
+	UserBaseURL bool `yaml:"-"`
 }
 
 // RAGIndexName is the index's file name inside the records directory.
@@ -321,6 +330,7 @@ func (c *Config) EmbeddingSettings() EmbeddingConfig {
 	}
 	if v := os.Getenv("FACET_EMBEDDING_BASE_URL"); v != "" {
 		e.BaseURL = v
+		e.UserBaseURL = true
 	}
 	if v := os.Getenv("FACET_EMBEDDING_MODEL"); v != "" {
 		e.Model = v
@@ -335,11 +345,26 @@ func (c *Config) EmbeddingSettings() EmbeddingConfig {
 }
 
 // IndexPath resolves where the vector index lives for a project.
-func (c *Config) IndexPath(reg Registry) string {
-	if e := c.EmbeddingSettings(); e.Index != "" {
-		return absUnder(reg.Root, e.Index)
+// FACET_RAG_INDEX is the user's own setting and may name any place.
+// embedding.index comes from the committed configuration, so it must name a
+// place inside the repository: indexing writes there, and a contributor must
+// not be able to point that write at a file outside the checkout.
+func (c *Config) IndexPath(reg Registry) (string, error) {
+	if v := os.Getenv("FACET_RAG_INDEX"); v != "" {
+		if filepath.IsAbs(v) {
+			return v, nil
+		}
+		return filepath.Join(reg.Root, v), nil
 	}
-	return reg.RAGIndexPath()
+	if c != nil && c.Embedding.Index != "" {
+		index := c.Embedding.Index
+		path := filepath.Join(reg.Root, filepath.FromSlash(index))
+		if !safepath.LocalRel(index) || !safepath.Contained(reg.Root, path) {
+			return "", fmt.Errorf("%s: embedding.index %q: %w — give a relative path inside the repository, or set FACET_RAG_INDEX or pass --index-path for an index outside it", ConfigName, index, safepath.ErrOutside)
+		}
+		return path, nil
+	}
+	return reg.RAGIndexPath(), nil
 }
 
 // errorCodesEntry configures identifier extraction. The pattern is a project
@@ -405,9 +430,10 @@ func loadConfig(root, selected string, frozen *sourceview.ResolvedView, unresolv
 
 func decodeConfig(cfg *Config, path string, data []byte, selected string, frozen *sourceview.ResolvedView, unresolved bool) (*Config, error) {
 	root := cfg.root
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	if err := yamlguard.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigName, err)
 	}
+	cfg.extensionProblems = extensionProblems(data)
 	if err := cfg.Updates.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigName, err)
 	}
@@ -459,6 +485,9 @@ func decodeConfig(cfg *Config, path string, data []byte, selected string, frozen
 				"%s: registry %q: conventions %q must be a path inside the repository, relative to its root",
 				ConfigName, name, entry.Conventions)
 		}
+	}
+	if err := validateRegistryPaths(cfg); err != nil {
+		return nil, fmt.Errorf("%s: %w", ConfigName, err)
 	}
 	switch cfg.Hooks.CommitGate {
 	case "", "on", "off":
@@ -526,6 +555,13 @@ func decodeConfig(cfg *Config, path string, data []byte, selected string, frozen
 					return nil, err
 				}
 			}
+		}
+	}
+	if !unresolved {
+		// After the specification-source check: a shared source must name a
+		// shared runner, never one only this checkout declares.
+		if err := mergeLocalRunners(cfg, root); err != nil {
+			return nil, err
 		}
 	}
 	if unresolved {
@@ -684,6 +720,7 @@ func (c *Config) All() []Registry {
 		reg := c.build(name, records, entry.Schema, entry.Sources)
 		if entry.Extensions != nil {
 			reg.Extensions = entry.Extensions
+			reg.ExtensionProblems = c.extensionProblems[name]
 		}
 		if c.readRoot == nil {
 			reg.ConventionsPath, reg.ConventionsSource = resolveConventions(reg.Root, entry.Conventions, c.Conventions)
@@ -716,8 +753,9 @@ func (c *Config) Select(name string) (Registry, error) {
 // point the linter at a scratch tree; a committed file cannot express that.
 func (c *Config) single() Registry {
 	records := c.Records
+	fromEnv := false
 	if v := os.Getenv("FACET_RECORDS_DIR"); v != "" && c.readRoot == nil {
-		records = v
+		records, fromEnv = v, true
 	}
 	if records == "" {
 		records = DefaultRecordsDir
@@ -731,6 +769,7 @@ func (c *Config) single() Registry {
 		sources = v
 	}
 	reg := c.build("", records, schema, sources)
+	reg.recordsFromEnv = fromEnv
 	if c.readRoot == nil {
 		reg.ConventionsPath, reg.ConventionsSource = resolveConventions(reg.Root, "", c.Conventions)
 	}
@@ -753,17 +792,18 @@ func (c *Config) build(name, records, schema string, sources []string) Registry 
 		schemaDir = filepath.Join(recordsAbs, "schema")
 	}
 	return Registry{
-		readRoot:         c.readRoot,
-		config:           c,
-		Name:             name,
-		Root:             root,
-		RecordsDir:       recordsAbs,
-		SchemaDir:        schemaDir,
-		CanonicalSchemas: canonical,
-		Sources:          append([]string(nil), sources...),
-		SourceView:       c.sourceView,
-		specSources:      c.SpecSources,
-		Extensions:       c.Extensions,
+		readRoot:          c.readRoot,
+		config:            c,
+		Name:              name,
+		Root:              root,
+		RecordsDir:        recordsAbs,
+		SchemaDir:         schemaDir,
+		CanonicalSchemas:  canonical,
+		Sources:           append([]string(nil), sources...),
+		SourceView:        c.sourceView,
+		specSources:       c.SpecSources,
+		Extensions:        c.Extensions,
+		ExtensionProblems: c.extensionProblems[""],
 	}
 }
 
@@ -832,14 +872,20 @@ func SplitID(s string) (registry, id string) {
 
 // Owners lists registries holding an id in RegistrySet order. Config.All builds
 // its set in alphabetical name order.
+//
+// An id outside the canonical grammar has no owner: it names no record, and
+// a path built from it could name a file that is not one.
 func (s RegistrySet) Owners(qualified string) []Registry {
+	if !ValidFeatureID(qualified) {
+		return nil
+	}
 	name, id := SplitID(qualified)
 	var out []Registry
 	for _, reg := range s {
 		if name != "" && reg.Name != name {
 			continue
 		}
-		if isFile(reg.PathForID(id)) {
+		if reg.HasRecordFile(reg.PathForID(id)) {
 			out = append(out, reg)
 		}
 	}

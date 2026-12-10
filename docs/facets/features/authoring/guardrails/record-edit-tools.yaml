@@ -34,6 +34,14 @@ contract:
         When an agent calls scenario_upsert with the same id and a new statement
         Then the statement is replaced in place
         And its other keys, the comment above it and the scenario count stay as they were
+    - id: upsert-sets-keeps-or-removes-a-label
+      statement: |
+        Given a scenario with or without a label
+        When an agent calls scenario_upsert with a label
+        Then the label is set, a new one right after the id
+        And leaving the label out keeps the one the scenario has
+        And an empty label removes it
+        And a malformed label is a schema error and nothing is written
     - id: an-edit-that-breaks-the-record-writes-nothing
       statement: |
         Given an edit after which the record fails its schema
@@ -179,6 +187,15 @@ verification:
     - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertReplacesTheScenarioWithTheSameID"
       proves:
         - upsert-replaces-the-scenario-with-the-same-id
+    - id: "cli/mcp_label_test.go::TestRecordEditToolsKeepLabels"
+      proves:
+        - upsert-replaces-the-scenario-with-the-same-id
+    - id: "cli/mcp_label_test.go::TestScenarioUpsertSetsChangesAndRemovesALabel"
+      proves:
+        - upsert-sets-keeps-or-removes-a-label
+    - id: "cli/mcp_label_test.go::TestScenarioUpsertWritesNothingForAMalformedLabel"
+      proves:
+        - upsert-sets-keeps-or-removes-a-label
     - id: "cli/mcp_record_edit_test.go::TestScenarioUpsertWritesNothingWhenTheResultBreaksTheSchema"
       proves:
         - an-edit-that-breaks-the-record-writes-nothing

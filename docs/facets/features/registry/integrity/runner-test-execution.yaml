@@ -158,8 +158,25 @@ contract:
         When a fresh Cucumber report omits a case or source step, duplicates a case or reports a different source line
         Then the file remains unmeasured, while an observed failed step remains failed
         And a complete report is bound to every compiled case and step in the feature's own dialect
+    - id: hooks-in-the-step-array-are-not-source-steps
+      statement: |
+        Given a Cucumber report that lists hidden Before and After hooks among a scenario's steps
+        When facet test resolves file evidence
+        Then the hooks do not count as missing source steps, and a failed hook still fails the file
+    - id: explained-exit-defers-to-scenario-states
+      statement: |
+        Given a runner executing record scenarios exits nonzero
+        When its fresh report shows a failed, ambiguous, undefined or pending step or a failed file
+        Then the run's exit code follows the scenario states and fail_on, and the text report says so
+        And an empty report, passes only, not-run scenarios or skipped steps keep the runner's exit code
 verification:
   unit_tests:
+    - id: "registry/test_record_scenarios_test.go::TestCucumberHookStepsDoNotHideFileEvidence"
+      proves:
+        - hooks-in-the-step-array-are-not-source-steps
+    - id: "registry/test_record_scenarios_test.go::TestRecordScenarioExitCodeFollowsConfiguration"
+      proves:
+        - explained-exit-defers-to-scenario-states
     - id: "registry/test_cucumber_test.go::TestCucumberRequiresEveryDeclaredCaseAndStep"
       proves:
         - cucumber-evidence-includes-every-declared-case-and-step

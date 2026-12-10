@@ -13,6 +13,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"github.com/facet-framework/core/internal/yamlguard"
 	coreschema "github.com/facet-framework/core/schema"
 )
 
@@ -22,6 +23,88 @@ import (
 // either a top-level record property ("knowledge") or a property of every
 // contract scenario ("contract.scenarios.media").
 type ExtensionConfig map[string][]string
+
+// UnmarshalYAML decodes the section tolerantly: an entry that is not a list of
+// strings is left out instead of failing the whole configuration. The valid
+// entries stay; extensionProblems returns what was left out, and lint reports
+// it. A bad suffix is kept here and reported by validateExtensionConfig.
+func (c *ExtensionConfig) UnmarshalYAML(data []byte) error {
+	var raw any
+	if err := yamlguard.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*c, _ = decodeExtensionConfig(raw, ConfigExtensionsKey)
+	return nil
+}
+
+// ConfigExtensionsKey names the section in problem messages.
+const ConfigExtensionsKey = "extensions"
+
+// decodeExtensionConfig turns a generic YAML value into a configuration plus
+// one message per entry it could not accept. where names the section.
+func decodeExtensionConfig(value any, where string) (ExtensionConfig, []string) {
+	out := ExtensionConfig{}
+	if value == nil {
+		return out, nil
+	}
+	entries, ok := value.(map[string]any)
+	if !ok {
+		return out, []string{fmt.Sprintf("%s must map each suffix to a list of field paths", where)}
+	}
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var problems []string
+	for _, name := range names {
+		list, ok := entries[name].([]any)
+		if !ok {
+			problems = append(problems, fmt.Sprintf("%s: entry %q must be a list of field paths", where, name))
+			continue
+		}
+		fields := make([]string, 0, len(list))
+		valid := true
+		for _, item := range list {
+			field, isString := item.(string)
+			if !isString {
+				problems = append(problems, fmt.Sprintf("%s: entry %q: %v is not a field path string", where, name, item))
+				valid = false
+				break
+			}
+			fields = append(fields, field)
+		}
+		if valid {
+			out[name] = fields
+		}
+	}
+	return out, problems
+}
+
+// extensionProblems reads the problems of every 'extensions' section of a
+// .facetrc.yaml: the shared one and each registry's own, keyed by registry
+// name ("" for the shared section).
+func extensionProblems(data []byte) map[string][]string {
+	var raw struct {
+		Extensions any `yaml:"extensions"`
+		Registries map[string]struct {
+			Extensions any `yaml:"extensions"`
+		} `yaml:"registries"`
+	}
+	if err := yamlguard.Unmarshal(data, &raw); err != nil {
+		return nil
+	}
+	out := map[string][]string{}
+	if _, p := decodeExtensionConfig(raw.Extensions, ConfigExtensionsKey); len(p) > 0 {
+		out[""] = p
+	}
+	for name, entry := range raw.Registries {
+		if _, p := decodeExtensionConfig(entry.Extensions, "registries."+name+".extensions"); len(p) > 0 {
+			out[name] = p
+		}
+	}
+	return out
+}
 
 // CheckRecordExtensions is the lint check for extension files and their
 // configuration.
@@ -167,7 +250,10 @@ func (r Registry) recordSchemaBytes() []byte {
 // defines and does not require, and no path may appear in two extensions.
 // It returns one message per problem, sorted.
 func (r Registry) ValidateExtensions() []string {
-	return validateExtensionConfig(r.Extensions, r.recordSchemaBytes())
+	problems := append([]string(nil), r.ExtensionProblems...)
+	problems = append(problems, validateExtensionConfig(r.Extensions, r.recordSchemaBytes())...)
+	sort.Strings(problems)
+	return problems
 }
 
 func validateExtensionConfig(cfg ExtensionConfig, schemaJSON []byte) []string {
@@ -397,7 +483,7 @@ func (r Registry) attachExtensions(rec *Record, read func(string) ([]byte, error
 			return err
 		}
 		var fields map[string]any
-		if err := yaml.Unmarshal(data, &fields); err != nil {
+		if err := yamlguard.Unmarshal(data, &fields); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		if fields == nil {
@@ -418,7 +504,7 @@ func (r Registry) attachExtensions(rec *Record, read func(string) ([]byte, error
 // Unlike the package-level LoadRecord, which reads the main record alone, this
 // is the full record internal tooling works on.
 func (r Registry) LoadRecord(path, category string) (Record, error) {
-	return r.loadRecordFull(path, category, r.ReadFile)
+	return r.loadRecordFull(path, category, r.ReadRecordFile)
 }
 
 func (r Registry) loadRecordFull(path, category string, read func(string) ([]byte, error)) (Record, error) {
@@ -471,13 +557,13 @@ func MergeRecordYAML(main []byte, extensions [][]byte) ([]byte, error) {
 		return main, nil
 	}
 	var fields map[string]any
-	if err := yaml.Unmarshal(main, &fields); err != nil {
+	if err := yamlguard.Unmarshal(main, &fields); err != nil {
 		return nil, err
 	}
 	var exts []RecordExtension
 	for _, data := range extensions {
 		var ext map[string]any
-		if err := yaml.Unmarshal(data, &ext); err != nil {
+		if err := yamlguard.Unmarshal(data, &ext); err != nil {
 			return nil, err
 		}
 		exts = append(exts, RecordExtension{Fields: ext})

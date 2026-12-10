@@ -21,11 +21,13 @@ type findHit struct {
 	Snippet string `json:"snippet"`
 }
 
-// Field weights for the lexical ranking. The id and the intent say what a
-// record is about; a word that only turns up in an example cell is weak
+// Field weights for the lexical ranking. The id, the record's label and the
+// intent say what a record is about, and a scenario's label names it as its
+// statement does; a word that only turns up in an example cell is weak
 // evidence that the record is the one the caller means.
 const (
 	weightID           = 10
+	weightLabel        = 10
 	weightIntent       = 8
 	weightScenario     = 4
 	weightKnowledge    = 2
@@ -104,8 +106,8 @@ func splitQueryRegistry(set facet.RegistrySet, q string) (string, string) {
 	return "", q
 }
 
-// recordTexts collects every searchable string of a record: id, intent,
-// scenario ids and statements, example cells, knowledge answers,
+// recordTexts collects every searchable string of a record: id, label,
+// intent, scenario ids, labels and statements, example cells, knowledge answers,
 // verification ids, and the paths of the anchors naming it.
 func recordTexts(rec facet.Record, anchorPaths []string) []searchText {
 	var out []searchText
@@ -118,6 +120,7 @@ func recordTexts(rec facet.Record, anchorPaths []string) []searchText {
 		out = append(out, searchText{field: field, ref: ref, weight: weight, text: text, lower: strings.ToLower(text)})
 	}
 	add("id", rec.ID, weightID, rec.ID)
+	add("label", "", weightLabel, rec.Label())
 	add("intent", "", weightIntent, rec.Intent())
 
 	if contract, ok := rec.Fields["contract"].(map[string]any); ok {
@@ -130,6 +133,9 @@ func recordTexts(rec facet.Record, anchorPaths []string) []searchText {
 			id, _ := sc["id"].(string)
 			statement, _ := sc["statement"].(string)
 			add("scenario", id, weightScenario, id+": "+statement)
+			if label, _ := sc["label"].(string); label != "" {
+				add("label", id, weightScenario, label)
+			}
 			blocks, _ := sc["examples"].([]any)
 			for _, rawBlock := range blocks {
 				block, ok := rawBlock.(map[string]any)

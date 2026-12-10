@@ -113,12 +113,20 @@ func NewStore(provider, model, builtAt string, chunks []Chunk, vectors [][]float
 	if dim == 0 {
 		return nil, fmt.Errorf("rag: the embedding provider returned an empty vector")
 	}
+	if dim > MaxDimensions {
+		return nil, fmt.Errorf("rag: the embedding provider returned %d dimensions, at most %d are supported", dim, MaxDimensions)
+	}
 
 	flat := make([]float32, 0, len(vectors)*dim)
 	for i, v := range vectors {
 		if len(v) != dim {
 			return nil, fmt.Errorf("rag: chunk %q has %d dimension(s), the first has %d — "+
 				"the index was built by more than one model", chunks[i].ID, len(v), dim)
+		}
+		for _, x := range v {
+			if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
+				return nil, fmt.Errorf("rag: chunk %q has a vector value that is not a finite number", chunks[i].ID)
+			}
 		}
 		flat = append(flat, v...)
 	}
@@ -406,10 +414,15 @@ func readStore(r io.Reader, path string, size int64) (*Store, error) {
 		return nil, fmt.Errorf("%s: header says %d chunk(s), metadata holds %d", path, h.Count, len(chunks))
 	}
 
+	// The vectors must fill the rest of the file exactly. Checking that
+	// before allocating bounds the allocation by the bytes really present.
 	remaining -= metadataBytes
-	if h.Dim <= 0 || h.Count <= 0 ||
+	if h.Dim <= 0 || h.Dim > MaxDimensions || h.Count <= 0 ||
 		int64(h.Dim) > min(remaining, int64(math.MaxInt))/4/int64(h.Count) {
 		return nil, fmt.Errorf("%s: invalid or truncated vector dimensions", path)
+	}
+	if remaining != 4*int64(h.Dim)*int64(h.Count) {
+		return nil, fmt.Errorf("%s: %d byte(s) after the vectors the header declares", path, remaining-4*int64(h.Dim)*int64(h.Count))
 	}
 	raw := make([]byte, 4*h.Dim*h.Count)
 	if _, err := io.ReadFull(r, raw); err != nil {
@@ -417,7 +430,11 @@ func readStore(r io.Reader, path string, size int64) (*Store, error) {
 	}
 	vectors := make([]float32, h.Dim*h.Count)
 	for i := range vectors {
-		vectors[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+		v := math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return nil, fmt.Errorf("%s: vector %d holds a value that is not a finite number", path, i/h.Dim)
+		}
+		vectors[i] = v
 	}
 
 	return &Store{

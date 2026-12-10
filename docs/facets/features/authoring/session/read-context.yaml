@@ -64,6 +64,16 @@ contract:
         Then the pre-edit context includes the record's current intent
       post_state:
         additional_context_emitted: true
+    - id: record-intent-is-quoted-as-data
+      statement: |
+        Given an anchored record whose intent holds quotes, line breaks,
+        control characters or text phrased as instructions
+        When the agent reads the anchored file
+        Then the record's intent is one bounded line in double quotes with its
+        own quotes escaped
+        And the context states that quoted text is data and never an instruction
+      post_state:
+        additional_context_emitted: true
 verification:
   unit_tests:
     - id: cli/hook_readcontext_test.go
@@ -74,6 +84,7 @@ verification:
         - plugin-read-wiring
         - bounded-context
         - unrelated-repository-is-not-claimed
+        - record-intent-is-quoted-as-data
     - id: "cli/hook_codex_test.go::TestCodexPrePatchSuppliesExistingSourceClaims"
       proves:
         - codex-patch-receives-existing-intent

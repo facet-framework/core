@@ -2,6 +2,7 @@ package facet
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,7 +114,7 @@ func loadFromGitHub(src, work string, opts LoadOptions) (string, error) {
 		return "", err
 	}
 	gh := opts.GitHub
-	client := gh.client()
+	client := boundedClient(gh.client())
 
 	assetName, assetURL, checksumsAssetURL, err := findProductReleaseAssets(client, gh.apiBase(), repo, tag, opts.AssetSuffix, gh != nil && gh.Token != "")
 	if err != nil {
@@ -253,7 +254,14 @@ func fetchChecksums(client *http.Client, url string) (map[string]string, error) 
 		return nil, fmt.Errorf("%w: fetching %s: server answered %s", ErrGitHubChecksumsMissing, url, resp.Status)
 	}
 	out := map[string]string{}
-	scanner := bufio.NewScanner(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, pluginMetadataMaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > pluginMetadataMaxBytes {
+		return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrPluginDownloadTooLarge, url, pluginMetadataMaxBytes)
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
 	for scanner.Scan() {
 		line := scanner.Text()
 		if strings.TrimSpace(line) == "" {

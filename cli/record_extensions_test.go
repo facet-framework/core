@@ -290,3 +290,31 @@ registries:
 		t.Error("the second registry must still be migrated")
 	}
 }
+
+// TestLintReportsAMalformedExtensionsEntryInsteadOfAborting runs the built
+// binary on a configuration with one malformed and one valid entry: the
+// malformed entry is a finding on .facetrc.yaml and the valid suffix applies.
+func TestLintReportsAMalformedExtensionsEntryInsteadOfAborting(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".facetrc.yaml"), "schema_version: \"0.1\"\nextensions:\n  media: media\n  knowledge: [knowledge]\n")
+	write(t, filepath.Join(root, "docs/facets/features/tasks/create/quick-add.yaml"), extMain)
+	write(t, filepath.Join(root, "docs/facets/features/tasks/create/quick-add.knowledge.yaml"), extKnowledge)
+
+	out, code := runFacet(t, root, nil, "lint")
+	if code != 1 {
+		t.Fatalf("a malformed extensions entry is an error finding, want exit 1, got %d:\n%s", code, out)
+	}
+	if strings.Contains(out, "sequence is expected") {
+		t.Fatalf("config loading aborted with the YAML error:\n%s", out)
+	}
+	for _, want := range []string{"error: .facetrc.yaml: invalid 'extensions' configuration", `"media"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output lacks %q:\n%s", want, out)
+		}
+	}
+	// The valid suffix is still recognised: its file is not reported as an
+	// undeclared extension.
+	if strings.Contains(out, "quick-add.knowledge.yaml") {
+		t.Fatalf("the valid knowledge suffix was not recognised:\n%s", out)
+	}
+}

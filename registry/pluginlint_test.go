@@ -408,3 +408,35 @@ func TestPluginLintWithNoLintingPluginChangesNothing(t *testing.T) {
 		t.Fatalf("an absent plugins directory changed the report: %+v", absent.Findings)
 	}
 }
+
+// A --dev install links the plugins directory to a working folder the host
+// does not own. A grants.json written into that folder is plugin content, not
+// the user's answer: it must never grant facet.lint.
+func TestPluginLintAGrantInALinkedWorkingFolderGrantsNothing(t *testing.T) {
+	reg := pluginLintProject(t)
+	plugins := t.TempDir()
+	work := installLintPlugin(t, t.TempDir(), "dmn", lintPluginOpts{reply: "findings"})
+	if err := os.Symlink(work, filepath.Join(plugins, "dmn")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	mustWrite(t, filepath.Join(plugins, "dmn.source.json"), `{"kind":"folder","where":"`+filepath.ToSlash(work)+`","dev":true}`)
+
+	rep, mine := pluginFindings(t, reg, plugins)
+	if hasMessage(mine, SeverityError, "row 3 has no case") {
+		t.Fatal("a grant forged inside the linked working folder ran the lint tool")
+	}
+	if !hasMessage(mine, SeverityWarning, "--grant tools=facet.lint") {
+		t.Fatalf("the forged grant was not refused as ungranted: %+v", mine)
+	}
+	if rep.Failed() {
+		t.Fatal("an ungranted lint tool failed the run")
+	}
+
+	// The host's own grant beside the link is the one that counts.
+	mustWrite(t, filepath.Join(plugins, "dmn.host-grants.json"),
+		`{"tools":["facet.lint"],"env":["`+pluginLintHelperEnv+`","`+pluginLintReplyEnv+`"]}`)
+	_, mine = pluginFindings(t, reg, plugins)
+	if !hasMessage(mine, SeverityError, "row 3 has no case") {
+		t.Fatalf("the host-held grant beside the link did not run the lint tool: %+v", mine)
+	}
+}

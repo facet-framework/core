@@ -1,0 +1,146 @@
+# Generated from a FACET registry maintained outside this repository.
+# Propose changes through an issue or pull request; they are carried over at the next release.
+schema_version: "0.1"
+id: registry/integrity/record-scenario-execution
+lifecycle: active
+intent:
+  summary: |
+    Run the scenarios of active records as temporary Cucumber features through
+    any declared Cucumber runner and report each scenario as passed, failed,
+    unproven or not-run, bound by a generated case tag.
+contract:
+  scenarios:
+    - id: materialise-active-record-scenarios
+      statement: |
+        Given a runner declaring scenarios record and active records with scenarios
+        When facet test runs
+        Then each active record becomes one feature named by its id with one
+        generated case tag per scenario, variant tags, and a Scenario Outline
+        with named Examples blocks for scenarios with examples
+        And planned records and scenarios with a specification reference are not written
+    - id: join-wrapped-statement-lines
+      statement: |
+        Given a statement whose step is wrapped onto a line without a step keyword
+        When the feature is generated
+        Then the line is appended to the step above while table rows and doc strings keep their lines
+        And a statement that is still not one Gherkin scenario is unmeasured with the reason and not written
+    - id: name-scenarios-from-the-cache
+      statement: |
+        Given a scenario-names cache entry for the digest of a scenario's steps
+        When the feature is generated
+        Then the scenario carries the cached name, and otherwise its id in readable form
+    - id: bind-each-scenario-by-case-tag
+      statement: |
+        Given reports written by godog, cucumber-js and the Cypress Cucumber
+        preprocessor for the same generated feature
+        When facet test binds them
+        Then passing scenarios are passed, a failed step is failed, an undefined
+        step is unproven, and an outline with one failing example row is failed
+        And an outline with a missing row is not-run
+    - id: pass-states-through-a-temporary-file
+      statement: |
+        Given a record scenario with a pre_state
+        When the runner executes the generated features
+        Then it receives their absolute paths as positional arguments and FACET_SCENARIOS
+        names a scenarios.json outside the project with the scenario's pre_state
+        And neither the features nor scenarios.json exist after the run
+    - id: keep-generated-features-out-of-the-project
+      statement: |
+        Given a runner with a features_dir that does not exist yet
+        When facet test runs
+        Then the features are written below it and the created directories are removed afterwards
+        And an existing features_dir keeps only its own files
+    - id: exit-code-follows-fail-on
+      statement: |
+        Given a runner that exits nonzero because of undefined steps
+        When facet test runs with the default fail_on
+        Then it exits zero, and with fail_on failed and unproven it exits one
+        And a failed scenario fails the run
+        And an empty report, a report of passes only, not-run scenarios or
+        skipped steps keep the runner's nonzero exit
+        And with --fail-unmeasured a not-run or unmeasured scenario fails the run even in a failed feature
+    - id: tagged-feature-file-binds-proves-per-scenario
+      statement: |
+        Given a hand-written feature file with one case-tagged scenario that a record names for three proves entries
+        When facet test runs it
+        Then one entry is passed and two are unproven, and the feature is not passed
+    - id: retried-scenarios-use-the-reported-attempt
+      statement: |
+        Given a cucumber-js report of a scenario that failed once and passed on retry
+        When facet test binds it
+        Then the scenario is passed, while a report listing it failed and then passed makes it failed
+    - id: features-dir-stays-safe
+      statement: |
+        Given a features_dir behind a symlink out of the repository, or preparation that panics
+        When facet test prepares the features
+        Then nothing is created outside the repository and nothing is left behind
+        And features written into a product checkout of a source view do not change its watched content
+    - id: text-report-lists-each-scenario
+      statement: |
+        Given passed, failed, unproven and not-run record scenarios
+        When facet test prints its text report
+        Then each scenario appears with its state, case tag and runner, followed by a scenario summary
+    - id: runner-fields-are-validated
+      statement: |
+        Given a runner with scenarios, features_dir or fail_on
+        When the configuration is loaded or checked against the shipped schema
+        Then scenarios other than record, scenarios without a cucumber-json report,
+        features_dir without scenarios and fail_on without failed are rejected
+verification:
+  unit_tests:
+    - id: "registry/test_record_scenarios_test.go::TestRecordScenarioFeatureGeneration"
+      proves:
+        - materialise-active-record-scenarios
+        - join-wrapped-statement-lines
+    - id: "registry/test_record_scenarios_test.go::TestRecordScenarioSelectionNamesAndVariants"
+      proves:
+        - materialise-active-record-scenarios
+        - name-scenarios-from-the-cache
+    - id: "registry/test_record_scenarios_test.go::TestJoinStatementLines"
+      proves:
+        - join-wrapped-statement-lines
+    - id: "registry/test_record_scenarios_test.go::TestRecordScenarioBindingAcrossCucumberImplementations"
+      proves:
+        - bind-each-scenario-by-case-tag
+    - id: "registry/test_record_scenarios_test.go::TestExecuteRecordScenariosBindsEachScenario"
+      proves:
+        - pass-states-through-a-temporary-file
+    - id: "registry/test_record_scenarios_test.go::TestRecordScenarioFeaturesDirIsCleanedUp"
+      proves:
+        - keep-generated-features-out-of-the-project
+    - id: "registry/test_record_scenarios_test.go::TestRecordScenarioExitCodeFollowsConfiguration"
+      proves:
+        - exit-code-follows-fail-on
+    - id: "registry/test_record_scenarios_test.go::TestTaggedFeatureFileBindsProvesPerScenario"
+      proves:
+        - tagged-feature-file-binds-proves-per-scenario
+    - id: "registry/test_record_scenarios_test.go::TestRunnerScenarioFieldsAreValidated"
+      proves:
+        - runner-fields-are-validated
+    - id: "registry/test_record_scenarios_test.go::TestShippedSchemaAgreesOnScenarioRunnerFields"
+      proves:
+        - runner-fields-are-validated
+    - id: "registry/test_record_scenarios_test.go::TestFailUnmeasuredCountsScenariosThatNeverRan"
+      proves:
+        - exit-code-follows-fail-on
+    - id: "registry/test_record_scenarios_test.go::TestRetriedScenarios"
+      proves:
+        - retried-scenarios-use-the-reported-attempt
+    - id: "registry/test_record_scenarios_test.go::TestFeaturesDirSafety"
+      proves:
+        - features-dir-stays-safe
+    - id: "registry/test_record_scenarios_test.go::TestFeaturesDirInsideASourceView"
+      proves:
+        - features-dir-stays-safe
+  integration_tests:
+    - id: "cli/test_record_scenarios_test.go::TestRecordScenarioTextReportAndConfiguredExit"
+      proves:
+        - text-report-lists-each-scenario
+        - exit-code-follows-fail-on
+lineage:
+  owner:
+    team: facet-framework
+  created_at: "2026-12-09"
+  depends_on:
+    - registry/integrity/runner-test-execution
+    - registry/integrity/spec-execution

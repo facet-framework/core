@@ -259,6 +259,12 @@ Say where each scenario's statement came from with `source`:
 confirm. Record verification separately in the feature’s `verification`
 section.
 
+A record and each scenario may set `label`, a short readable name in the
+team's language that readers show instead of the id. The id stays the stable
+address; never change it to match a reworded label. A scenario's label, like
+its id, states what the product does: on a scenario with a `deviation` it
+names the observed behaviour, never the intended one. See FACET §2.2.1.
+
 A scenario may use `specified_by: <source>:<spec-id>#<case>` to refer to a
 pinned specification scenario. Keep the Gherkin steps and any example tables
 in the record. Lint compares them offline against the pin. Use
@@ -650,7 +656,10 @@ extensions:
 - After changing the configuration, run `facet extensions apply`: it moves
   every field to its configured file, and back into the main record when a
   field leaves the configuration. `--dry-run` lists the files first.
-- `facet lint` reports a field in the wrong file and names the right one.
+- `facet lint` reports a field in the wrong file and names the right one. It
+  also reports a malformed `extensions` entry (for example a string where a
+  list belongs) on `.facetrc.yaml`; the entry is ignored and the valid ones
+  apply.
 - Agent read tools (`feature_get`, `read_facet`, `feature_find`, `rag_query`)
   return the main record; pass `include: ["knowledge"]` to add an extension.
 

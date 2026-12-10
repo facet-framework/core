@@ -41,6 +41,10 @@ type Registry struct {
 	// registry readers continue to observe the filesystem on every call.
 	categorySnapshot map[string]categoryLoad
 	specSources      []spec.Source
+	// recordsFromEnv is true when FACET_RECORDS_DIR chose RecordsDir. Record
+	// reads are then confined to that directory, which may lie anywhere the
+	// caller chose; otherwise they are confined to the repository.
+	recordsFromEnv bool
 
 	Name       string // declared name; empty for a project that declares none
 	Root       string // repository root
@@ -64,6 +68,9 @@ type Registry struct {
 	// the registry's own 'extensions' when it declares one, the project's
 	// otherwise. Nil means every field stays in the main record.
 	Extensions ExtensionConfig
+	// ExtensionProblems lists the 'extensions' entries of .facetrc.yaml that
+	// were left out because they are malformed; lint reports them.
+	ExtensionProblems []string
 }
 
 // Open resolves a project's default registry: the only one in a project that

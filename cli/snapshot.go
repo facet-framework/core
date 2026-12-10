@@ -3,9 +3,12 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,7 +54,8 @@ func newSnapshotCmd(version string) *cobra.Command {
 		Short: "Freeze this repository's registry corpus into one JSON file",
 		Long: `Builds the registry corpus — records, anchors, taxonomy, glossary,
 calibration — and writes it to one file, wrapped in an envelope that names
-the commit, branch and remote it was taken from.
+the commit, branch and remote it was taken from. The remote is reduced to
+scheme, host, port and repository path, and a local origin is omitted.
 
 The file is meant for a pipeline: a consumer that ingests it sees the
 registry as of this commit.
@@ -102,7 +106,7 @@ built from it. The local checkout path is never written.`,
 					GeneratedAt:     time.Now().UTC().Format(time.RFC3339),
 					Commit:          head,
 					Branch:          gitOutput(root, "rev-parse", "--abbrev-ref", "HEAD"),
-					Remote:          redactRemote(gitOutput(root, "remote", "get-url", "origin")),
+					Remote:          publishableRemote(gitOutput(root, "remote", "get-url", "origin")),
 					Registry:        reg.Name,
 					FacetVersion:    version,
 					ExcerptsOmitted: noExcerpts,
@@ -146,17 +150,76 @@ func gitOutput(root string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// redactRemote drops credentials an https remote may carry
-// (https://user:token@host/…). A snapshot is uploaded to a third party; a
-// token in the remote URL would travel with it.
-func redactRemote(remote string) string {
-	if i := strings.Index(remote, "://"); i >= 0 {
-		rest := remote[i+3:]
-		if at := strings.Index(rest, "@"); at >= 0 && at < strings.Index(rest+"/", "/") {
-			return remote[:i+3] + rest[at+1:]
+// publishableRemote reduces the origin remote to the identity of a network
+// repository: scheme, host, port and path. A snapshot is uploaded to a third
+// party, so everything else stays behind: user names and tokens in any URL
+// part, query strings and fragments, and every origin that names this machine
+// or its network (file URLs, local paths, loopback, private and link-local
+// addresses, remote helpers). A remote that cannot be reduced this way is
+// omitted rather than written as found.
+func publishableRemote(remote string) string {
+	if remote == "" || strings.ContainsAny(remote, " \t\r\n\\") || strings.Contains(remote, "::") {
+		return ""
+	}
+	if strings.Contains(remote, "://") {
+		u, err := url.Parse(remote)
+		if err != nil || u.Opaque != "" || !publicRemoteHost(u.Hostname()) {
+			return ""
+		}
+		switch u.Scheme {
+		case "https", "http", "ssh", "git", "git+ssh":
+		default:
+			return ""
+		}
+		if port := u.Port(); port != "" {
+			if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+				return ""
+			}
+		}
+		clean := url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}
+		return clean.String()
+	}
+	// scp-like syntax: [user@]host:path. Git reads a colon after a slash as a
+	// local path, so a slash before the first colon is not a remote host.
+	authority, location, ok := strings.Cut(remote, ":")
+	if !ok || location == "" || strings.Contains(authority, "/") {
+		return ""
+	}
+	if at := strings.LastIndex(authority, "@"); at >= 0 {
+		authority = authority[at+1:]
+	}
+	if !publicRemoteHost(authority) || strings.ContainsAny(location, "?#@") {
+		return ""
+	}
+	return authority + ":" + location
+}
+
+// publicRemoteHost accepts a DNS name or a public IP address. A single label
+// such as a Windows drive letter or an intranet name, localhost, and loopback,
+// private, link-local or unspecified addresses name this machine or its
+// network and are not published.
+func publicRemoteHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+		return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast())
+	}
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") || !strings.Contains(lower, ".") {
+		return false
+	}
+	for _, label := range strings.Split(lower, ".") {
+		if label == "" || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
 		}
 	}
-	return remote
+	return true
 }
 
 func shortSHA(sha string) string {

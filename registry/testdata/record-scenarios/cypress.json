@@ -1,0 +1,457 @@
+[
+ {
+  "description": "",
+  "elements": [
+   {
+    "description": "",
+    "id": "shop/cart/add-items;adds-items",
+    "keyword": "Scenario",
+    "line": 5,
+    "name": "Adds items",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 17000000
+      },
+      "keyword": "Before",
+      "hidden": true
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 10000000
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 6,
+      "name": "an empty cart",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 10000000
+      },
+      "arguments": [],
+      "keyword": "When ",
+      "line": 7,
+      "name": "the shopper adds 2 items",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 9000000
+      },
+      "arguments": [],
+      "keyword": "Then ",
+      "line": 8,
+      "name": "the cart holds 2 items",
+      "match": {
+       "location": "not available:0"
+      }
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/add-items",
+      "line": 1
+     },
+     {
+      "name": "@case:adds-items",
+      "line": 4
+     }
+    ],
+    "type": "scenario"
+   },
+   {
+    "description": "",
+    "id": "shop/cart/add-items;starts-from-pre-state",
+    "keyword": "Scenario",
+    "line": 11,
+    "name": "Starts from pre state",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 14000000
+      },
+      "keyword": "Before",
+      "hidden": true
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 9000000
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 12,
+      "name": "the cart from the pre state",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 10000000
+      },
+      "arguments": [],
+      "keyword": "When ",
+      "line": 13,
+      "name": "the shopper adds 1 item",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 9000000
+      },
+      "arguments": [],
+      "keyword": "Then ",
+      "line": 14,
+      "name": "the cart holds 4 items",
+      "match": {
+       "location": "not available:0"
+      }
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/add-items",
+      "line": 1
+     },
+     {
+      "name": "@case:starts-from-pre-state",
+      "line": 10
+     }
+    ],
+    "type": "scenario"
+   },
+   {
+    "description": "",
+    "id": "shop/cart/add-items;shows-total",
+    "keyword": "Scenario",
+    "line": 17,
+    "name": "Shows total",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 15000000
+      },
+      "keyword": "Before",
+      "hidden": true
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 9000000
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 18,
+      "name": "an empty cart",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "failed",
+       "duration": 12000000,
+       "error_message": "prices are not implemented"
+      },
+      "arguments": [],
+      "keyword": "Then ",
+      "line": 19,
+      "name": "the cart total is 10 euros",
+      "match": {
+       "location": "not available:0"
+      }
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/add-items",
+      "line": 1
+     },
+     {
+      "name": "@case:shows-total",
+      "line": 16
+     }
+    ],
+    "type": "scenario"
+   },
+   {
+    "description": "",
+    "id": "shop/cart/add-items;applies-coupon",
+    "keyword": "Scenario",
+    "line": 22,
+    "name": "Applies coupon",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 13000000
+      },
+      "keyword": "Before",
+      "hidden": true
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 8000000
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 23,
+      "name": "an empty cart",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "undefined",
+       "duration": 0
+      },
+      "arguments": [],
+      "keyword": "When ",
+      "line": 24,
+      "name": "the shopper applies a coupon"
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/add-items",
+      "line": 1
+     },
+     {
+      "name": "@case:applies-coupon",
+      "line": 21
+     }
+    ],
+    "type": "scenario"
+   },
+   {
+    "description": "",
+    "id": "shop/cart/add-items;adds-many",
+    "keyword": "Scenario Outline",
+    "line": 34,
+    "name": "Adds many",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 12000000
+      },
+      "keyword": "Before",
+      "hidden": true
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 8000000
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 28,
+      "name": "an empty cart",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 8000000
+      },
+      "arguments": [],
+      "keyword": "When ",
+      "line": 29,
+      "name": "the shopper adds 1 items",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 9000000
+      },
+      "arguments": [],
+      "keyword": "Then ",
+      "line": 30,
+      "name": "the cart holds 1 items",
+      "match": {
+       "location": "not available:0"
+      }
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/add-items",
+      "line": 1
+     },
+     {
+      "name": "@case:adds-many",
+      "line": 26
+     }
+    ],
+    "type": "scenario"
+   },
+   {
+    "description": "",
+    "id": "shop/cart/add-items;adds-many",
+    "keyword": "Scenario Outline",
+    "line": 35,
+    "name": "Adds many",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 14000000
+      },
+      "keyword": "Before",
+      "hidden": true
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 9000000
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 28,
+      "name": "an empty cart",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 7000000
+      },
+      "arguments": [],
+      "keyword": "When ",
+      "line": 29,
+      "name": "the shopper adds 2 items",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 7000000
+      },
+      "arguments": [],
+      "keyword": "Then ",
+      "line": 30,
+      "name": "the cart holds 2 items",
+      "match": {
+       "location": "not available:0"
+      }
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/add-items",
+      "line": 1
+     },
+     {
+      "name": "@case:adds-many",
+      "line": 26
+     }
+    ],
+    "type": "scenario"
+   },
+   {
+    "description": "",
+    "id": "shop/cart/add-items;adds-many",
+    "keyword": "Scenario Outline",
+    "line": 39,
+    "name": "Adds many",
+    "steps": [
+     {
+      "result": {
+       "status": "passed",
+       "duration": 13000000
+      },
+      "keyword": "Before",
+      "hidden": true
+     },
+     {
+      "result": {
+       "status": "passed",
+       "duration": 7000000
+      },
+      "arguments": [],
+      "keyword": "Given ",
+      "line": 28,
+      "name": "an empty cart",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "failed",
+       "duration": 9000000,
+       "error_message": "cannot add -1 items"
+      },
+      "arguments": [],
+      "keyword": "When ",
+      "line": 29,
+      "name": "the shopper adds -1 items",
+      "match": {
+       "location": "not available:0"
+      }
+     },
+     {
+      "result": {
+       "status": "skipped",
+       "duration": 0
+      },
+      "arguments": [],
+      "keyword": "Then ",
+      "line": 30,
+      "name": "the cart holds -1 items"
+     }
+    ],
+    "tags": [
+     {
+      "name": "@record:shop/cart/add-items",
+      "line": 1
+     },
+     {
+      "name": "@case:adds-many",
+      "line": 26
+     }
+    ],
+    "type": "scenario"
+   }
+  ],
+  "id": "shop/cart/add-items",
+  "line": 2,
+  "keyword": "Feature",
+  "name": "shop/cart/add-items",
+  "tags": [
+   {
+    "name": "@record:shop/cart/add-items",
+    "line": 1
+   }
+  ],
+  "uri": "features/fixture/shop/cart/add-items.feature"
+ }
+]

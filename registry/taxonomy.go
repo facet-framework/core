@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goccy/go-yaml"
+	"github.com/facet-framework/core/internal/yamlguard"
 )
 
 // TaxonomyName is the deployment's product decomposition inside the records dir.
@@ -88,7 +88,7 @@ func loadTaxonomyWith(path string, read func(string) ([]byte, error)) (*Taxonomy
 // parseTaxonomy decodes taxonomy content already in memory.
 func parseTaxonomy(data []byte) (*Taxonomy, error) {
 	var t Taxonomy
-	if err := yaml.Unmarshal(data, &t); err != nil {
+	if err := yamlguard.Unmarshal(data, &t); err != nil {
 		return nil, err
 	}
 	return &t, nil

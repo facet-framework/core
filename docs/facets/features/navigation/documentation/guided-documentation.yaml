@@ -52,6 +52,13 @@ contract:
         When the site is built
         Then the catalog and global search contain the registry feature
         And the homepage offers a perspective selector without audience entry pages
+    - id: catalog-titles-a-feature-by-its-label
+      statement: |
+        Given a reference catalog feature whose record declares a label
+        When the catalog is built
+        Then the feature's title is the label
+        And a title configured for the feature in feature_labels wins
+        And a feature without either is titled from the last segment of its id
     - id: reading-theme-persists
       statement: |
         Given a reference site without a saved reading theme
@@ -101,6 +108,12 @@ verification:
     - id: "internal/docsite/site_test.go::TestReferenceCatalogWithoutAudienceGates"
       proves:
         - reference-catalog-is-ungated
+    - id: "internal/docsite/site_test.go::TestReferenceCatalogTitlesAFeatureByItsLabel"
+      proves:
+        - catalog-titles-a-feature-by-its-label
+    - id: "internal/docsite/site_test.go::TestReferenceCatalogTitlesAnUnlabelledFeatureFromItsID"
+      proves:
+        - catalog-titles-a-feature-by-its-label
     - id: "internal/docsite/site_test.go::TestChangedAnchor"
       proves:
         - changed-inputs-are-stale

@@ -106,11 +106,15 @@ func TestAnInternalTagWithSlashesReachesEveryDownloadPathUnescaped(t *testing.T)
 	for _, want := range []string{
 		"curl [-fsL] [https://github.com/Owner-Org/Core.Repo/releases/download/" + internalTag + "/" + archive + "]",
 		"gh [release] [download] [" + internalTag + "] [--repo] [Owner-Org/Core.Repo] [--pattern] [" + archive + "]",
-		"curl [-fsL] [-H] [Authorization: Bearer test-token] [-H] [Accept: application/vnd.github+json] [https://api.github.com/repos/Owner-Org/Core.Repo/releases/tags/" + internalTag + "]",
+		"[-w] [%{http_code} %{redirect_url}] [https://api.github.com/repos/Owner-Org/Core.Repo/releases/tags/" + internalTag + "]",
 	} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("no call starting with\n  %s\nrecorded calls:\n%s", want, calls)
 		}
+	}
+	// The token reaches curl on stdin, never as an argument.
+	if strings.Contains(calls, "test-token") {
+		t.Errorf("the token is on a command line:\n%s", calls)
 	}
 	// Nothing was percent-encoded or cut at the first slash.
 	if strings.Contains(calls, "%2F") || strings.Contains(calls, "/download/internal/"+archive) {

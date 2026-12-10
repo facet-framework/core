@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -144,7 +145,7 @@ func TestAnchorResolveAndAnchorListAgreeOnADotDirectoryAnchor(t *testing.T) {
 		"# @facet: platform/cicd/github-actions-pipelines\n# @facet-role: primary\nname: facet-lint\n")
 	set := facet.OpenSet(root)
 
-	resolved, err := anchorResolve(set, resolveInput{Path: ".github/workflows/facet-lint.yml"})
+	resolved, err := anchorResolve(context.Background(), set, resolveInput{Path: ".github/workflows/facet-lint.yml"})
 	if err != nil {
 		t.Fatal(err)
 	}

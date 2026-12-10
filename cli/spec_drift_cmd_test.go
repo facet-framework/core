@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -266,6 +267,9 @@ func TestSpecDriftSessionStartHookBoundsUnreachableSource(t *testing.T) {
 	}))
 	defer server.Close()
 	p.configure(t, fmt.Sprintf("spec_sources:\n  - id: stalled\n    repo: %s\n  - id: product\n    repo: %s\n    path: specs\n", server.URL, p.remote))
+	if err := spec.Approve(p.root, spec.Source{Repo: server.URL}); err != nil {
+		t.Fatal(err)
+	}
 	p.markdown(t, "draft", strings.Replace(pricingScenarios, "50%", "40%", 1))
 	payload := fmt.Sprintf(`{"cwd":%q,"session_id":"spec-timeout","hook_event_name":"SessionStart","source":"startup"}`, p.root)
 	start := time.Now()
@@ -287,6 +291,60 @@ func TestSpecDriftSessionStartHookBoundsUnreachableSource(t *testing.T) {
 	}
 	if got := specDriftJSON(t, p, 0, "--cached", "product"); len(got) != 0 {
 		t.Fatalf("later source was fetched after the total refresh budget expired: %+v", got)
+	}
+}
+
+// A Git URL committed to .facetrc.yaml is not contacted at session start until
+// an explicit 'facet spec drift' or 'facet spec update' has fetched it in this
+// checkout; the session is told which sources were left alone, by id only.
+func TestSessionStartFetchesOnlyExplicitlyFetchedSources(t *testing.T) {
+	t.Setenv("CLAUDE_PLUGIN_DATA", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	p := newSpecProject(t)
+	driftRecord(t, p, "discounts", capCase, false)
+	p.markdown(t, "draft", pricingScenarios)
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	p.configure(t, fmt.Sprintf("spec_sources:\n  - id: planted\n    repo: %s\n  - id: product\n    repo: %s\n    path: specs\n", server.URL+"/planted.git", p.remote))
+	payload := fmt.Sprintf(`{"cwd":%q,"session_id":"spec-approval","hook_event_name":"SessionStart","source":"startup"}`, p.root)
+	out := runSpecHook(t, p, "session-start", payload)
+	if n := requests.Load(); n != 0 {
+		t.Fatalf("SessionStart contacted an origin nobody fetched explicitly (%d requests)", n)
+	}
+	var response hookOutput
+	if err := json.Unmarshal(out, &response); err != nil {
+		t.Fatal(err)
+	}
+	context := response.HookSpecificOutput.AdditionalContext
+	if !strings.Contains(context, "Specification sources not fetched at session start: planted, product.") || strings.Contains(context, server.URL) {
+		t.Fatalf("SessionStart did not name the skipped sources by id alone:\n%s", context)
+	}
+	if got := specDriftJSON(t, p, 0, "--cached", "product"); len(got) != 1 || got[0].State != spec.Unmeasured {
+		t.Fatalf("SessionStart fetched an unapproved source: %+v", got)
+	}
+
+	p.command(t, 0, "spec", "drift", "product")
+	if !spec.Approved(p.root, spec.Source{Repo: p.remote}) {
+		t.Fatal("an explicit 'facet spec drift' did not approve the origin it fetched")
+	}
+	if spec.Approved(p.root, spec.Source{Repo: server.URL + "/planted.git"}) {
+		t.Fatal("an origin was approved without being fetched")
+	}
+	out = runSpecHook(t, p, "session-start", strings.Replace(payload, "spec-approval", "spec-approval-2", 1))
+	if err := json.Unmarshal(out, &response); err != nil {
+		t.Fatal(err)
+	}
+	if context := response.HookSpecificOutput.AdditionalContext; !strings.Contains(context, "not fetched at session start: planted.") {
+		t.Fatalf("the approved source is still reported as skipped:\n%s", context)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Fatalf("the unapproved origin was contacted after another was approved (%d requests)", n)
 	}
 }
 

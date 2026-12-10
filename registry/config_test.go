@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/facet-framework/core/internal/safepath"
 )
 
 // The schema must accept the embedding settings LoadConfig already reads,
@@ -29,6 +31,17 @@ func TestEmbeddingConfigPassesTheRealSchema(t *testing.T) {
 		{"unknown key", map[string]any{"modle": "example"}, false},
 		{"invalid dimensions", map[string]any{"dimensions": "256"}, false},
 		{"invalid batch", map[string]any{"batch": 1.5}, false},
+		{"largest supported sizes", map[string]any{"dimensions": 16384, "batch": 2048}, true},
+		{"dimensions over the limit", map[string]any{"dimensions": 16385}, false},
+		{"negative dimensions", map[string]any{"dimensions": -1}, false},
+		{"batch over the limit", map[string]any{"batch": 2049}, false},
+		{"negative batch", map[string]any{"batch": -1}, false},
+		{"index with a dotted name", map[string]any{"index": ".cache/..vectors.bin"}, true},
+		{"index above the repository", map[string]any{"index": "../vectors.bin"}, false},
+		{"index climbing out midway", map[string]any{"index": "cache/../../vectors.bin"}, false},
+		{"absolute index", map[string]any{"index": "/var/vectors.bin"}, false},
+		{"absolute Windows index", map[string]any{"index": `C:\vectors.bin`}, false},
+		{"empty index", map[string]any{"index": ""}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := compiled.Validate(map[string]any{"embedding": tc.embedding})
@@ -430,11 +443,12 @@ func TestIndexPathSitsBesideTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := cfg.All()[0]
-	if filepath.Dir(cfg.IndexPath(reg)) != filepath.Dir(reg.ManifestPath()) {
-		t.Fatalf("index at %s, manifest at %s", cfg.IndexPath(reg), reg.ManifestPath())
+	index := indexPath(t, cfg, reg)
+	if filepath.Dir(index) != filepath.Dir(reg.ManifestPath()) {
+		t.Fatalf("index at %s, manifest at %s", index, reg.ManifestPath())
 	}
-	if filepath.Base(cfg.IndexPath(reg)) != RAGIndexName {
-		t.Fatalf("unexpected index name %q", filepath.Base(cfg.IndexPath(reg)))
+	if filepath.Base(index) != RAGIndexName {
+		t.Fatalf("unexpected index name %q", filepath.Base(index))
 	}
 }
 
@@ -445,14 +459,55 @@ func TestIndexPathCanBeMovedByConfigAndByEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := cfg.All()[0]
-	if cfg.IndexPath(reg) != filepath.Join(root, ".cache", "facet.bin") {
-		t.Fatalf("the configured path was ignored: %s", cfg.IndexPath(reg))
+	if got := indexPath(t, cfg, reg); got != filepath.Join(root, ".cache", "facet.bin") {
+		t.Fatalf("the configured path was ignored: %s", got)
 	}
 
 	t.Setenv("FACET_RAG_INDEX", ".tmp/other.bin")
-	if cfg.IndexPath(reg) != filepath.Join(root, ".tmp", "other.bin") {
-		t.Fatalf("the environment did not win: %s", cfg.IndexPath(reg))
+	if got := indexPath(t, cfg, reg); got != filepath.Join(root, ".tmp", "other.bin") {
+		t.Fatalf("the environment did not win: %s", got)
 	}
+
+	// The environment is the user's own and may leave the repository.
+	outside := filepath.Join(t.TempDir(), "index.bin")
+	t.Setenv("FACET_RAG_INDEX", outside)
+	if got := indexPath(t, cfg, reg); got != outside {
+		t.Fatalf("an absolute FACET_RAG_INDEX was not honoured: %s", got)
+	}
+}
+
+// embedding.index is committed, and indexing writes the file it names. A
+// path leaving the repository, directly or through a symlink, is refused.
+func TestCommittedIndexPathMustStayInsideTheRepository(t *testing.T) {
+	outside := t.TempDir()
+	for _, index := range []string{"../outside.bin", "docs/../../outside.bin", filepath.Join(outside, "abs.bin"), "escape/index.bin"} {
+		t.Run(index, func(t *testing.T) {
+			root := project(t, "embedding:\n  index: "+index+"\n")
+			if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadConfig(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := cfg.IndexPath(cfg.All()[0])
+			if err == nil {
+				t.Fatalf("committed embedding.index %q resolved to %s", index, got)
+			}
+			if !strings.Contains(err.Error(), "FACET_RAG_INDEX") {
+				t.Fatalf("the error must name the override: %v", err)
+			}
+		})
+	}
+}
+
+func indexPath(t *testing.T, cfg *Config, reg Registry) string {
+	t.Helper()
+	path, err := cfg.IndexPath(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // An embedding block must not be mistaken for the single-registry shorthand,
@@ -632,6 +687,51 @@ func TestSessionGlossaryConfigRejectsNonIntegerLimits(t *testing.T) {
 			}
 			if _, err := LoadConfig(root); err == nil || !strings.Contains(err.Error(), "hooks.session_glossary_limit") {
 				t.Fatalf("expected invalid glossary limit, got %v", err)
+			}
+		})
+	}
+}
+
+// Only an endpoint the user names counts as the user's choice: the committed
+// base_url never does, FACET_EMBEDDING_BASE_URL always does.
+func TestEmbeddingBaseURLRemembersWhoSetIt(t *testing.T) {
+	root := project(t, "embedding:\n  provider: openai\n  base_url: https://committed.example/v1\n")
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EmbeddingSettings().UserBaseURL {
+		t.Fatal("a committed base_url must not count as set by the user")
+	}
+	t.Setenv("FACET_EMBEDDING_BASE_URL", "https://mine.example/v1")
+	if e := cfg.EmbeddingSettings(); !e.UserBaseURL || e.BaseURL != "https://mine.example/v1" {
+		t.Fatalf("FACET_EMBEDDING_BASE_URL must count as set by the user: %+v", e)
+	}
+}
+
+// The default index sits in the records directory, so a committed records
+// path that leaves the repository must not carry the index out with it.
+func TestDefaultIndexPathStaysInsideTheRepository(t *testing.T) {
+	outside := t.TempDir()
+	for _, records := range []string{"../shared", outside, "escape/records", "docs/facets"} {
+		t.Run(records, func(t *testing.T) {
+			root := project(t, "records: "+records+"\n")
+			if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadConfig(root)
+			if err != nil {
+				if records == "docs/facets" {
+					t.Fatal(err)
+				}
+				return
+			}
+			index, err := cfg.IndexPath(cfg.All()[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !safepath.Contained(root, index) {
+				t.Fatalf("records %q put the default index outside the repository: %s", records, index)
 			}
 		})
 	}

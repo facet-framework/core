@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -66,6 +67,7 @@ func (f *embedFlags) settings(cfg *facet.Config) facet.EmbeddingConfig {
 	}
 	if f.baseURL != "" {
 		e.BaseURL = f.baseURL
+		e.UserBaseURL = true
 	}
 	if f.model != "" {
 		e.Model = f.model
@@ -104,11 +106,22 @@ func (f *embedFlags) resolve(cmd *cobra.Command) (*ragContext, error) {
 	if err != nil {
 		return nil, err
 	}
+	if notice := rag.Notice(embedder); notice != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), notice)
+	}
 
-	path := registries[0].RAGIndexPath()
-	if settings.Index != "" {
-		cfg.Embedding.Index = settings.Index
-		path = cfg.IndexPath(registries[0])
+	// --index-path is this run's own choice and may name any place; the
+	// committed and environment settings are resolved by IndexPath.
+	var path string
+	switch {
+	case f.index != "" && filepath.IsAbs(f.index):
+		path = f.index
+	case f.index != "":
+		path = filepath.Join(registries[0].Root, f.index)
+	default:
+		if path, err = cfg.IndexPath(registries[0]); err != nil {
+			return nil, err
+		}
 	}
 	return &ragContext{registries: registries, embedder: embedder, indexPath: path}, nil
 }

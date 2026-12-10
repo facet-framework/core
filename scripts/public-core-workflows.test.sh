@@ -216,8 +216,9 @@ check "npm downloads and verifies the release before packing and staging" \
 check "npm uses the main packer and the versioned release source" \
   'any(.jobs.npm.steps[]; .run == "sh scripts/release-npm-pack.sh --source release-source release-source/dist")' npm
 check "npm 11.15.0 or later is set up for staged publishing" \
-  '[.jobs.npm.steps[] | select((.uses // "") | startswith("actions/setup-node@")) | .with["node-version"]] == [24]
-   and ([.jobs.npm.steps[].run // ""] | join("\n") | test("npm install -g npm@11\\.(1[5-9]|[2-9][0-9])\\."))' npm
+  '[.jobs.npm.steps[] | select((.uses // "") | startswith("actions/setup-node@")) | .with["node-version"]] == ["24.22.3"]
+   and ([.jobs.npm.steps[].run // ""] | join("\n") | test("npm --version[^\n]*\n[^\n]*\\$2 >= 15"))
+   and ([.jobs.npm.steps[].run // ""] | join("\n") | test("npm install -g") | not)' npm
 if grep -n -Ei 'NPM.*TOKEN|NODE_AUTH_TOKEN|_authToken' "$WF/npm.yml"; then
   printf 'FAIL npm.yml names a static npm token\n'
   FAILED=1
@@ -369,6 +370,56 @@ if step "The release environment requires a reviewer and deploys from main only"
     printf 'FAIL the release environment step passes self-review with a notice when no second reviewer is required\n  %s\n' "$(cat "$WORK/step.out")"
     FAILED=1
   fi
+  # Who may move a v* tag. A bypass actor on the ruleset that restricts
+  # updates could rewrite the tag between the checks and publication, so any
+  # actor there is refused; creation may be left to GitHub Actions, alone, in
+  # a ruleset of its own.
+  T="${A}_rulesets?targets=tag&includes_parents=true&per_page=100"
+  GHA='{"actor_type": "Integration", "actor_id": 15368, "bypass_mode": "always"}'
+  DEPLOY='{"actor_type": "DeployKey", "actor_id": null, "bypass_mode": "always"}'
+  COVER='"conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}}'
+  CHANGES='{"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}'
+  tags_with() { # <ruleset json>...
+    _list= _n=30
+    for _r in "$@"; do
+      _n=$((_n + 1))
+      printf '%s\n' "$_r" | jq --argjson id "$_n" '.id = $id' > "${A}_rulesets_$_n"
+      _list="$_list${_list:+,}{\"id\": $_n, \"target\": \"tag\", \"enforcement\": \"active\"}"
+    done
+    printf '[%s]\n' "$_list" > "$T"
+  }
+  tags_refused() { ! FACET_RELEASE_REQUIRE_SECOND_REVIEWER= runstep && grep -q "$1" "$WORK/step.out"; }
+  tags_with "{\"name\": \"tags\", \"enforcement\": \"active\", $COVER, \"bypass_actors\": [$GHA], \"rules\": [$CHANGES]}"
+  if tags_refused 'lets \["Integration 15368"\] update or delete v\* tags'; then
+    printf 'ok   GitHub Actions as a bypass actor of the tag update rule stops the plan\n'
+  else
+    printf 'FAIL GitHub Actions may bypass the tag update rule\n  %s\n' "$(cat "$WORK/step.out")"
+    FAILED=1
+  fi
+  tags_with "{\"name\": \"tags\", \"enforcement\": \"active\", $COVER, \"bypass_actors\": [$DEPLOY], \"rules\": [$CHANGES]}"
+  if tags_refused 'lets \["DeployKey "\] update or delete v\* tags'; then
+    printf 'ok   a deploy key as a bypass actor of the tag update rule stops the plan\n'
+  else
+    printf 'FAIL a deploy key may bypass the tag update rule\n  %s\n' "$(cat "$WORK/step.out")"
+    FAILED=1
+  fi
+  tags_with "{\"name\": \"create\", \"enforcement\": \"active\", $COVER, \"bypass_actors\": [$GHA, $DEPLOY], \"rules\": [{\"type\": \"creation\"}]}" \
+    "{\"name\": \"tags\", \"enforcement\": \"active\", $COVER, \"bypass_actors\": [], \"rules\": [$CHANGES]}"
+  if tags_refused "tag ruleset 'create' lets \\[\"DeployKey \"\\] create tags"; then
+    printf 'ok   a deploy key as a bypass actor of the tag creation rule stops the plan\n'
+  else
+    printf 'FAIL a deploy key may bypass the tag creation rule\n  %s\n' "$(cat "$WORK/step.out")"
+    FAILED=1
+  fi
+  tags_with "{\"name\": \"create\", \"enforcement\": \"active\", $COVER, \"bypass_actors\": [$GHA], \"rules\": [{\"type\": \"creation\"}]}" \
+    "{\"name\": \"tags\", \"enforcement\": \"active\", $COVER, \"bypass_actors\": [], \"rules\": [$CHANGES]}"
+  if FACET_RELEASE_REQUIRE_SECOND_REVIEWER= runstep; then
+    printf 'ok   creation left to GitHub Actions in its own ruleset, changes restricted without bypass, passes\n'
+  else
+    printf 'FAIL a creation ruleset for GitHub Actions beside an unbypassable change ruleset passes\n  %s\n' "$(cat "$WORK/step.out")"
+    FAILED=1
+  fi
+  printf '%s\n' '[{"id": 21, "name": "tags", "target": "tag", "enforcement": "active"}]' > "$T"
   rm "${A}_rulesets_21"
   if runstep; then
     printf 'FAIL the release environment step lets an unreadable tag ruleset through\n'

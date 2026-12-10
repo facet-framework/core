@@ -152,13 +152,15 @@ func (b *PluginBroker) manifest(id string) (PluginManifest, bool, error) {
 	return m, false, nil
 }
 
-// Granted reads what grants.json allows. A missing file means nothing.
+// Granted reads what grants.json allows. A missing file means nothing. The
+// file is read where PluginStatePath puts it, so a --dev install's working
+// folder can never answer for the user.
 func (b *PluginBroker) Granted(id string) (Grant, error) {
 	var g Grant
 	if !validPluginID(id) {
 		return g, fmt.Errorf("plugin: %q is not a plugin id", id)
 	}
-	raw, err := os.ReadFile(filepath.Join(b.dir, id, "grants.json"))
+	raw, err := ReadPluginState(b.dir, id, PluginGrantsFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return g, nil
 	}

@@ -5,6 +5,198 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/). Release candidates may still
 change any public API, flag or schema.
 
+## 0.1.0-rc.8
+
+### Breaking
+- `.facetrc.yaml` refuses `records`, `schema` and `sources` values that are
+  absolute, contain a backslash or any `..` segment, or reach a directory
+  outside the repository through a symbolic link. A project that keeps its
+  records or sources beside the repository, such as `records: ../shared`,
+  fails to load until it moves them into the repository or sets
+  `FACET_RECORDS_DIR`, `FACET_SCHEMA_DIR` or `FACET_SOURCE_DIRS` instead; the
+  variables may point anywhere.
+- A plugin added with `facet plugin add --dev` asks for its grants again. Its
+  grant lives beside the link in the plugins directory
+  (`<id>.host-grants.json`); an `<id>.grants.json` beside the link is not
+  read, and is deleted when the plugin is added again or removed.
+- The key named by `embedding.api_key_env` is sent only to an origin the user
+  trusts: an origin listed in `FACET_RAG_TRUSTED_ORIGINS` (comma-separated) or
+  in `<config dir>/facet/embedding-origins.json`
+  (`{"trusted": ["https://host:port"]}`), or a `base_url` set through
+  `FACET_EMBEDDING_BASE_URL` or `--embed-url`. No origin is trusted by
+  default, hosted APIs and loopback endpoints such as a local Ollama included.
+  Any other endpoint is called without the key; when a key is withheld,
+  `facet rag index` and `facet rag query` warn on stderr and `rag_query`
+  returns a `warning`. A redirect to another origin is refused.
+
+### Security
+- Records are read only when they resolve to a regular file inside the
+  repository: a record linked out of it, or a FIFO, device or socket named
+  like one, stops loading with an error that names the file. Lint, the MCP
+  tools, the language server, `facet snapshot` and the docs site share this.
+  A record file is at most 1 MiB. Records, extensions, the glossary,
+  taxonomy, variant map, `.facetrc.yaml` and the other committed YAML Core
+  reads are at most 64 levels deep and one million nodes with every alias
+  expanded; anchors, aliases and merge keys within those limits are
+  accepted.
+- The MCP tools `feature_get`, `read_facet` and `anchor_list` refuse an id
+  that is not `domain/capability/feature`, optionally with a registry prefix.
+  `anchor_resolve` reads only a regular file inside the repository, refuses
+  `..`, backslashes and absolute paths outside it, searches a large file in
+  its head only and stops when the call is cancelled.
+- Glossary write tools refuse a glossary outside the repository and one whose
+  file or parent directory in the branch worktree is a symbolic link, and
+  write by replacing the file rather than through it.
+- `facet init` refuses, before writing anything, a project in which a
+  directory it writes into is a symbolic link, and creates and replaces files
+  only below the target directory.
+- `bin/facet` keeps a GitHub token off curl and wget command lines and sends
+  it only to the origin it was meant for, also when curl follows a redirect.
+  The release refuses tag rules that let anyone move a `v*` tag and checks the
+  tag again before and after publishing; unsigned Atlas pins
+  (`atlas-pin.sh --unsigned`) accept only the Atlas release workflow's
+  attestation for the tagged commit.
+- A `grants.json` inside the working folder of a `--dev` plugin is never read
+  or written, so a change to that folder cannot grant a tool or run a sidecar.
+- Checking a plugin folder changes nothing in it. A symlink or other
+  non-regular entry in a plugin folder is refused by `facet plugin add`,
+  `facet plugin add --dev` and `facet plugin pack`, and `pack` hashes and
+  archives the same bytes it read. Only the installed copy of a sidecar is
+  made executable.
+- `facet plugin remove` and `facet plugin update` accept only a plugin id;
+  `.` and `..` are refused.
+- Plugin downloads from `https://` and `github:` sources stop at 256 MiB,
+  refuse a larger announced length up front, and end after 10 minutes when
+  the client sets no deadline of its own.
+- Plugin package extraction refuses an archive entry whose path is absolute,
+  contains `..`, or otherwise resolves outside the staging directory.
+- The language server refuses a message whose `Content-Length` is larger than
+  64 MiB before allocating any buffer for it.
+- `facet rag index` reads generated documents only inside the repository. A
+  generation-manifest subject path that is absolute, contains a `..` segment,
+  leads outside the repository through a symlink, or names a FIFO or device is
+  skipped like a missing file and never read or sent to the embedding provider.
+  Documents larger than 4 MiB are skipped as well. `facet docs check` checks
+  manifest subjects and inputs the same way: a path outside the repository,
+  a FIFO or device, or a file over 16 MiB is reported as missing or
+  unreadable and is not opened.
+- A committed `embedding.index` must be a relative path inside the repository;
+  an absolute path, `..` or a symlink leading outside stops `facet rag index`,
+  `facet rag query` and `rag_query` with an error. `FACET_RAG_INDEX` and
+  `--index-path` may place the index anywhere.
+- `embedding.dimensions` is limited to 0–16384 and `embedding.batch` to
+  0–2048, in the schema and at run time. A chunk is at most 1400 bytes; a
+  longer line is cut into parts.
+- An index file is refused when its dimensions exceed 16384, when its vectors
+  do not fill the rest of the file exactly, or when a vector holds a value
+  that is not a finite number.
+- `facet serve` checks the size of a response before it builds it:
+  `record_get`, `record_sections`, `anchors_list` and `records_search` refuse
+  a response over the limit, and `records_find` ends a page early with a
+  cursor. Over MCP, a tool result is bounded to 344,064 bytes of JSON, because
+  it carries that JSON twice. Before authentication, each client address (for
+  IPv6, each /64 network) has a budget of 100 requests per second; failed authentications have their own
+  budget of 10 per second with a burst of 20 per address or network. One principal holds
+  at most 4 of the 16 concurrent requests, and a request body is read with a
+  limit before it takes a slot. Behind a proxy, all clients share the proxy's
+  address. `Limits` in the OpenAPI description carries
+  `principal_concurrency`, `failed_authentications_per_second` and
+  `failed_authentication_burst`.
+- `facet snapshot` writes in `origin.remote` only the scheme, host, port and
+  path of a network remote (https, http, ssh, git, git+ssh and the scp form).
+  Queries, fragments, user information, file URLs, local paths, remote
+  helpers and loopback, private and link-local hosts are left out, and so is
+  any form that cannot be read with certainty.
+- `facet setup status` does not run a foreign file it finds on the shell path.
+  For a file inside an installation in the cache it reads the version from
+  that installation's `install.json`; otherwise the line `binary.on-shell-path`
+  is `unmeasured` and names the file.
+- The SessionStart hook fetches a specification source only when an explicit
+  `facet spec drift` or `facet spec update` in the same checkout has fetched
+  its Git URL. These approvals are kept per user in
+  `<config dir>/facet/spec-sources.json`, outside any repository. A skipped
+  source is named by its id only, without its URL.
+- Record text in agent context (summaries, teams, glossary entries and
+  registry descriptions in SessionStart, PreCompact, the read hook and the
+  anchor notes) is written on one line, bounded in length, without control or
+  formatting characters, and quoted with its quotes escaped, under a note that
+  quoted text is data and not an instruction. The shell fallback in
+  `scripts/hook-lib.sh` removes the same characters and applies the same length
+  bounds and quoting; a summary without a sentence end stops at `lineage:` in
+  both. The fallback reads a one-line summary or team in plain, single or
+  double quotes; for other YAML forms it can differ from the binary.
+- The example Jest project resolves `glob`, `minimatch` and `cross-spawn` to
+  releases without known advisories.
+
+### Added
+- `facet test` runs record scenarios as Cucumber features. A `cucumber-json`
+  runner with `scenarios: record` receives one temporary `<record-id>.feature`
+  per active record through `"$@"`, with a generated `@case:<scenario-id>` tag
+  per scenario, `@variant:<name>` tags, `@record:<record-id>` on the feature
+  and a `Scenario Outline` with named `Examples` blocks for scenarios with
+  examples. Any Cucumber implementation works; godog, cucumber-js and the
+  Cypress Cucumber preprocessor are covered by fixtures. Each scenario is
+  reported as passed, failed, unproven or not-run, bound by feature URI and
+  its tag; an outline passes only when every row passes. A statement line
+  without a step keyword is appended to the step above; a statement that is
+  not one Gherkin scenario after that is unmeasured with the reason. Scenario
+  names come from `.facet/cache/scenario-names.json` when project tooling
+  fills it, otherwise from the id. `pre_state` and `post_state` reach step
+  libraries through a temporary `scenarios.json` named in `FACET_SCENARIOS`,
+  written outside the project. `features_dir` writes the features below the
+  runner's working directory for runners that need them there; it must
+  resolve inside the repository, and a `.gitignore` in the generated
+  directory keeps the files out of the checkout's changes, also under a
+  source view. Everything generated is removed after the run (FACET spec
+  §5.4.11).
+- Runners take `fail_on` to choose which scenario states fail `facet test`:
+  `[failed]` by default, `[failed, unproven]` to fail on missing proof. When a
+  runner with record scenarios exits nonzero and its fresh report shows a
+  failed, ambiguous, undefined or pending step, or a failed file, the scenario
+  states decide; the text report says so. An empty report, skipped steps or
+  scenarios that did not run keep the runner's exit code.
+  `--fail-unmeasured` also fails on a record or tagged-file scenario that is
+  not-run or unmeasured. A report that lists a scenario twice is failed when
+  any listing failed; cucumber-js and the Cypress preprocessor report only a
+  retried scenario's last attempt.
+- An ignored `.facet/runners.local.yaml` adds runners for one checkout in the
+  shape of `.facetrc.yaml`. A name the shared configuration declares, or a
+  tracked local file, is an error.
+- `facet test` prints a scenario summary line when it reports record
+  scenarios or tagged feature files, and `--json` scenario results carry
+  `source`, `file` and `runners`.
+- Records and contract scenarios take an optional `label`: a short display
+  name in the team's language that readers show where they would otherwise
+  show the record id or the scenario id. Feature, policy, assumption and
+  data-entity records accept it at the top level, and each scenario accepts
+  its own. A label is one line of 1 to 120 characters without leading or
+  trailing whitespace, Unicode spaces such as a no-break space included, and
+  without control characters or line separators; anything else is a schema
+  error. The id stays the address: references, anchors, `proves`, test tags
+  and URLs use it, and tooling never resolves a reference by label (FACET
+  spec §2.2.1). `feature_get` shows the labels in its compact view, and
+  `feature_find` matches query words in record and scenario labels, ignoring
+  case. The record-editing MCP tools keep labels; `scenario_upsert` takes an
+  optional `label` that sets or changes the scenario's label, keeps it when
+  left out and removes it when empty. The documentation site's feature
+  catalog titles a feature by its label when no `feature_labels` title is
+  configured. `schema_version` stays `"0.1"`; existing records stay valid.
+  Run `facet init --schemas` to refresh a project's schema copies before
+  using it.
+
+### Fixed
+- A malformed entry in the `extensions` section of `.facetrc.yaml`, such as
+  `media: media` instead of a list, is left out while the configuration
+  loads, so every command runs. `facet lint` reports it as a
+  `record-extensions` finding on `.facetrc.yaml` that names the entry, and
+  the valid suffixes apply.
+- A hand-written `.feature` file with `@case:` tags is evidence per scenario:
+  each `proves` entry that names the file binds to the scenario tagged with
+  its id, and an entry without its tag in the file is unproven.
+- Hidden hooks that a Cucumber formatter lists among a scenario's steps count
+  as hooks, not as missing source steps, so a complete feature file is
+  measured.
+
 ## 0.1.0-rc.7
 
 ### Added

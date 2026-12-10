@@ -277,6 +277,10 @@ uncertain contract in the handover. A thrown exception alone does not prove
 "no changes": check mutation order and assertions before promising preservation.
 Use `pre_state` and `post_state` for useful implementation precision beside
 readable statements, and classify `audience` according to the statement when useful.
+A record and each scenario may set `label`, a readable name in the team's
+language that readers show instead of the id; the id stays stable. Like the
+id, a scenario's label states what the product does: with a `deviation` it
+names the observed behaviour, never the intended one.
 Engineering contracts may describe supported operational behavior, including
 telemetry; name the observable guarantee rather than merely a function call or
 code branch.

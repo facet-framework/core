@@ -90,6 +90,13 @@ contract:
         When a reader opens the index
         Then the reader rejects it without allocating for the missing bytes
         And a previously loaded index remains available to the caller
+    - id: reject-an-index-that-does-not-match-its-header
+      statement: |
+        Given an index file whose declared dimensions exceed 16384, whose
+        vectors do not fill the rest of the file exactly, or whose vectors hold
+        a value that is not a finite number
+        When a reader opens the index
+        Then the reader rejects it before allocating for the declared vectors
 observation:
   slos:
     - name: "2× the documents costs between 1.2× and 3× the query time"
@@ -112,6 +119,9 @@ verification:
     - id: rag/store_test.go::TestLoadFromLeavesStoreUnchangedWhenIndexIsTruncated
       proves:
         - reject-truncated-index
+    - id: rag/store_test.go::TestLoadRefusesIndexesWhoseHeaderDoesNotMatchTheFile
+      proves:
+        - reject-an-index-that-does-not-match-its-header
     - id: rag/chunk_test.go
       proves:
         - a-query-embedded-by-another-model-is-refused

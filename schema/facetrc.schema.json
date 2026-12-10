@@ -200,11 +200,11 @@
       "additionalProperties": false
     },
     "records": {
-      "$ref": "#/$defs/relativeDir",
+      "$ref": "#/$defs/repositoryDir",
       "description": "Where feature records live. Default: docs/facets"
     },
     "schema": {
-      "$ref": "#/$defs/relativeDir",
+      "$ref": "#/$defs/repositoryDir",
       "description": "Where the JSON schemas live. Derived from the records directory when absent."
     },
     "sources": {
@@ -223,11 +223,11 @@
         "type": "object",
         "properties": {
           "records": {
-            "$ref": "#/$defs/relativeDir",
+            "$ref": "#/$defs/repositoryDir",
             "description": "Where this registry's records live."
           },
           "schema": {
-            "$ref": "#/$defs/relativeDir"
+            "$ref": "#/$defs/repositoryDir"
           },
           "sources": {
             "$ref": "#/$defs/sources",
@@ -280,28 +280,45 @@
     },
     "embedding": {
       "type": "object",
-      "description": "Project-wide retrieval embedding settings. Credentials are read from the environment variable named by api_key_env; never store a key in this file.",
+      "description": "Project-wide retrieval embedding settings. Credentials are read from the environment variable named by api_key_env; never store a key in this file. The key is sent only when the user trusts the origin of base_url: an origin listed in FACET_RAG_TRUSTED_ORIGINS or the user file <config dir>/facet/embedding-origins.json, or a base_url set through FACET_EMBEDDING_BASE_URL or --embed-url. No origin is trusted by default, hosted APIs and loopback included; any other endpoint is called without the key.",
       "properties": {
         "provider": {
           "type": "string"
         },
         "base_url": {
-          "type": "string"
+          "type": "string",
+          "description": "API root without /embeddings. Its origin decides whether the key from api_key_env is sent."
         },
         "model": {
           "type": "string"
         },
         "api_key_env": {
-          "type": "string"
+          "type": "string",
+          "description": "Name of the environment variable holding the bearer token. Its value is sent only to a trusted origin."
         },
         "dimensions": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16384,
+          "description": "Shortens the vector where the provider supports it. 0 keeps the model's own width."
         },
         "batch": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2048,
+          "description": "Chunks per embedding request. 0 uses the default of 64."
         },
         "index": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "anyOf": [
+              { "pattern": "^[/\\\\]" },
+              { "pattern": "^[A-Za-z]:" },
+              { "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)" }
+            ]
+          },
+          "description": "Where the vector index is written: a relative path inside the repository, without '..'. An index outside the repository is set with FACET_RAG_INDEX or --index-path."
         }
       },
       "additionalProperties": false
@@ -655,6 +672,15 @@
       "pattern": "^https://[^/?#\\s]+(?:[/?#][^\\s]*)?$",
       "description": "HTTPS URL for model maintenance or ownership."
     },
+    "repositoryDir": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^/].*[^/]$|^[^/]$",
+      "not": {
+        "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)|^[A-Za-z]:|\\\\"
+      },
+      "description": "Repository-relative directory, without a leading or trailing slash, a backslash or a drive letter, and never climbing out of the repository. Tooling also refuses one that reaches outside the repository through a symbolic link."
+    },
     "relativeDir": {
       "type": "string",
       "minLength": 1,
@@ -675,7 +701,7 @@
       "minItems": 1,
       "uniqueItems": true,
       "items": {
-        "$ref": "#/$defs/relativeDir"
+        "$ref": "#/$defs/repositoryDir"
       }
     },
     "runners": {
@@ -717,6 +743,30 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]*$",
             "description": "Logical repository selected from source_views for discovery and execution."
+          },
+          "scenarios": {
+            "enum": [
+              "record"
+            ],
+            "description": "record: facet test writes the scenarios of active records as temporary Cucumber features, passes their paths as shell positional arguments and binds the fresh report to each scenario by its generated @case tag. Requires report cucumber-json."
+          },
+          "features_dir": {
+            "$ref": "#/$defs/relativeDir",
+            "description": "Directory, relative to cwd, below which the temporary features are written for a runner that only accepts specs under its own project. Removed after the run as far as facet test created it. Requires scenarios."
+          },
+          "fail_on": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "failed",
+                "unproven"
+              ]
+            },
+            "uniqueItems": true,
+            "contains": {
+              "const": "failed"
+            },
+            "description": "Scenario states measured by this runner that fail facet test. Default [failed]; unproven also covers not-run. Requires report cucumber-json."
           }
         },
         "required": [
@@ -731,8 +781,39 @@
           ],
           "list_format": [
             "list"
+          ],
+          "features_dir": [
+            "scenarios"
           ]
         },
+        "allOf": [
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "required": [
+                    "scenarios"
+                  ]
+                },
+                {
+                  "required": [
+                    "fail_on"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "required": [
+                "report"
+              ],
+              "properties": {
+                "report": {
+                  "const": "cucumber-json"
+                }
+              }
+            }
+          }
+        ],
         "additionalProperties": false
       }
     }

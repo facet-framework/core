@@ -88,7 +88,10 @@ origin. Keep shared sidecars; a block absent here may still be needed elsewhere.
 so local tooling and CI read the same configuration. FACET_RECORDS_DIR,
 FACET_SCHEMA_DIR and FACET_SOURCE_DIRS remain supported and take precedence
 for invocations such as CI jobs or migrations using a scratch tree. Put
-persistent layout choices in the file so they can be reviewed.
+persistent layout choices in the file so they can be reviewed. Committed
+paths stay inside the repository: an absolute path, any `..` segment,
+or a symbolic link to a directory outside it is refused when the file is
+read. A scratch tree outside the repository is what the variables are for.
 
 ---
 

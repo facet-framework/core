@@ -1,0 +1,18 @@
+schema_version: "0.1"
+extends: registry/integrity/record-scenario-execution
+knowledge:
+  prerequisite_knowledge:
+    question: "What needs to be configured to run record scenarios?"
+    answer: A runner with report cucumber-json and scenarios record whose command passes "$@" to the Cucumber implementation, and step definitions for the steps the records use.
+  not_for:
+    question: "What remains to be reviewed after a pass?"
+    answer: Review whether each step definition checks what its step promises. Empty step definitions can pass.
+  discoverability:
+    question: "Where does the result appear?"
+    answer: facet test lists each record scenario with its state and runner; facet test --json carries them as scenarios with source record.
+  common_pitfalls:
+    question: "Why might a record scenario stay unproven or unmeasured?"
+    answer: "Unproven means a step had no definition, was pending or skipped; unmeasured means the statement is not one Gherkin scenario or the runner wrote no fresh report. A runner that only accepts specs under its project needs features_dir."
+  success_signal:
+    question: "What shows that a record scenario supplied evidence?"
+    answer: The text report shows passed beside the scenario id with its case tag and runner.

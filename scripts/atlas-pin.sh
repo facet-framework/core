@@ -47,6 +47,26 @@ else
   [ "$status" = 404 ] || die "--unsigned requires a missing signature asset (HTTP 404)"
   fetch checksums.txt
   gh api "repos/$repo/releases/tags/v$version" >"$work/release.json"
+  jq -e --arg tag "v$version" '.tag_name == $tag and .draft == false' "$work/release.json" >/dev/null ||
+    die "the release of v$version is not a published release under that tag"
+  # The commit the release tag names, through an annotated tag object if there
+  # is one. An archive counts only if the Atlas release workflow attested it
+  # while building that commit from main.
+  gh api "repos/$repo/git/ref/tags/v$version" >"$work/ref.json"
+  object=$(jq -er '.object | "\(.type) \(.sha)"' "$work/ref.json") || die "tag v$version cannot be read"
+  if [ "${object%% *}" = tag ]; then
+    gh api "repos/$repo/git/tags/${object#* }" >"$work/tag.json"
+    object=$(jq -er '.object | "\(.type) \(.sha)"' "$work/tag.json") || die "tag v$version cannot be read"
+  fi
+  commit=${object#* }
+  case "$object" in
+  "commit "*) ;;
+  *) die "tag v$version does not name a commit" ;;
+  esac
+  case "$commit" in
+  *[!0-9a-f]* | '') die "tag v$version names no commit hash" ;;
+  esac
+  [ "${#commit}" -eq 40 ] || die "tag v$version names no commit hash"
   jq -er '.platforms | if type == "array" and length > 0 then .[] .archive else error("missing platforms") end |
     if type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._+-]*\\.(tar\\.gz|zip)$") then . else error("invalid archive name") end' \
     "$manifest" >"$work/archives"
@@ -59,7 +79,10 @@ else
     actual=$(sha256sum "$work/$archive")
     [ "$digest" = "${actual%% *}" ] || die "$archive checksum mismatch"
     [ "$(wc -c <"$work/$archive" | tr -d '[:space:]')" = "$size" ] || die "$archive size mismatch"
-    gh attestation verify --repo "$repo" "$work/$archive" >&2
+    gh attestation verify --repo "$repo" \
+      --signer-workflow "$repo/.github/workflows/release.yml" \
+      --source-digest "$commit" --source-ref refs/heads/main \
+      --deny-self-hosted-runners "$work/$archive" >&2
     rm -f "$work/$archive"
     jq -nc --arg archive "$archive" --arg sha256 "$digest" --argjson size "$size" \
       '{key: $archive, value: {sha256: $sha256, size: $size}}' >>"$work/verified.jsonl"

@@ -259,18 +259,25 @@ func Build(reg facet.Registry, report Report) (*Corpus, error) {
 	var extensions map[string]map[string]string
 	ids := make(map[string]bool, len(paths))
 	rels := make([]string, 0, len(paths))
+	var recordBytes int64
 	for i, path := range paths {
-		data, err := reg.ReadFile(path)
+		data, err := reg.ReadRecordFile(path)
 		if err != nil {
 			return nil, err
+		}
+		if recordBytes += int64(len(data)); recordBytes > facet.MaxCategoryBytes {
+			return nil, fmt.Errorf("%w: more than %d bytes of records", facet.ErrRecordLimit, facet.MaxCategoryBytes)
 		}
 		rel := reg.Rel(path)
 		records[rel] = string(data)
 		rels = append(rels, rel)
 		for _, suffix := range reg.Extensions.Suffixes() {
-			ext, err := reg.ReadFile(facet.ExtensionPath(path, suffix))
+			ext, err := reg.ReadRecordFile(facet.ExtensionPath(path, suffix))
 			if err != nil {
 				continue
+			}
+			if recordBytes += int64(len(ext)); recordBytes > facet.MaxCategoryBytes {
+				return nil, fmt.Errorf("%w: more than %d bytes of records", facet.ErrRecordLimit, facet.MaxCategoryBytes)
 			}
 			if extensions == nil {
 				extensions = map[string]map[string]string{}
@@ -581,11 +588,17 @@ func recordPaths(reg facet.Registry) ([]string, error) {
 				return err
 			}
 			// Extension files (<stem>.<suffix>.yaml) belong to their record
-			// and travel in RecordExtensions, never as records.
-			if _, _, extension := facet.SplitExtensionPath(path); extension {
-				return nil
+			// and travel in RecordExtensions, never as records. A record that
+			// is a link or special file stops the build: its bytes would be
+			// whatever it points at.
+			record, err := facet.RecordEntry(path, d)
+			if err != nil {
+				return fmt.Errorf("%s: %w", reg.Rel(path), err)
 			}
-			if !d.IsDir() && filepath.Ext(path) == ".yaml" {
+			if record {
+				if len(paths) >= facet.MaxRecordFiles {
+					return fmt.Errorf("%w: more than %d records", facet.ErrRecordLimit, facet.MaxRecordFiles)
+				}
 				paths = append(paths, path)
 			}
 			return nil

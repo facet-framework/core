@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/facet-framework/core/internal/safepath"
 	"github.com/facet-framework/core/registry"
 	"github.com/goccy/go-yaml"
 )
@@ -28,8 +30,21 @@ var RecordFacets = []string{
 	"metadata",
 }
 
-// MaxChunkChars is the soft size budget for one chunk.
+// MaxChunkChars is the size budget for one chunk, in bytes. No chunk exceeds
+// it: a line longer than the budget is cut into pieces, because the budget is
+// what bounds every embedding request.
 const MaxChunkChars = 1400
+
+// maxHeaderBytes caps a chunk's header, so the body always keeps at least half
+// of the budget.
+const maxHeaderBytes = MaxChunkChars / 2
+
+// maxSummaryBytes caps the summary line repeated in every chunk's header.
+const maxSummaryBytes = 300
+
+// MaxDocumentBytes is the largest generated document that is indexed. A larger
+// file named by the manifest is skipped like a missing one.
+const MaxDocumentBytes = 4 << 20
 
 // overlapLines is how many lines the next part repeats from the previous one,
 // so a promise that straddles a split is whole in at least one chunk.
@@ -136,7 +151,7 @@ func chunkHeader(id, lifecycle, summary, facetName string) string {
 		fmt.Fprintf(&b, "lifecycle: %s\n", lifecycle)
 	}
 	if summary != "" && facetName != "intent" {
-		fmt.Fprintf(&b, "about: %s\n", summary)
+		fmt.Fprintf(&b, "about: %s\n", clip(summary, maxSummaryBytes))
 	}
 	fmt.Fprintf(&b, "facet: %s\n\n", facetName)
 	return b.String()
@@ -154,26 +169,30 @@ func renderFacet(value any) string {
 	return string(data)
 }
 
-// split cuts a body into parts under the size budget, each carrying the header.
+// split cuts a body into parts within the size budget, each carrying the
+// header. Consecutive parts repeat up to overlapLines lines where the budget
+// leaves room for them.
 func split(head, body string) []string {
+	if len(head) > maxHeaderBytes {
+		head = clip(head, maxHeaderBytes-1) + "\n"
+	}
 	body = strings.TrimRight(body, "\n")
 	budget := MaxChunkChars - len(head)
-	if budget < 200 {
-		budget = 200
-	}
 	if len(body) <= budget {
 		return []string{head + body}
 	}
 
-	lines := strings.Split(body, "\n")
+	// Every piece plus its newline fits the budget on its own.
+	var lines []string
+	for _, line := range strings.Split(body, "\n") {
+		lines = append(lines, cutLine(line, budget-1)...)
+	}
+
 	var parts []string
 	var current []string
 	size := 0
 
 	flush := func() {
-		if len(current) == 0 {
-			return
-		}
 		parts = append(parts, head+strings.Join(current, "\n"))
 		keep := overlapLines
 		if keep > len(current) {
@@ -189,6 +208,12 @@ func split(head, body string) []string {
 	for _, line := range lines {
 		if size+len(line)+1 > budget && len(current) > 0 {
 			flush()
+			// The repeated lines give way to the new one rather than push
+			// the part past the budget.
+			for len(current) > 0 && size+len(line)+1 > budget {
+				size -= len(current[0]) + 1
+				current = current[1:]
+			}
 		}
 		current = append(current, line)
 		size += len(line) + 1
@@ -197,6 +222,39 @@ func split(head, body string) []string {
 		parts = append(parts, head+strings.Join(current, "\n"))
 	}
 	return parts
+}
+
+// cutLine splits a line into pieces of at most max bytes, preferring to cut
+// after a space and never inside a UTF-8 sequence.
+func cutLine(line string, max int) []string {
+	var out []string
+	for len(line) > max {
+		cut := max
+		for cut > 0 && !utf8.RuneStart(line[cut]) {
+			cut--
+		}
+		if space := strings.LastIndexByte(line[:cut], ' '); space >= max/2 {
+			cut = space + 1
+		}
+		if cut == 0 {
+			cut = max
+		}
+		out = append(out, line[:cut])
+		line = line[cut:]
+	}
+	return append(out, line)
+}
+
+// clip shortens s to at most max bytes without cutting a UTF-8 sequence.
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // documentChunks indexes the generated articles the manifest claims.
@@ -210,11 +268,25 @@ func documentChunks(reg facet.Registry) ([]Chunk, error) {
 		return artifacts[i].Subject.Path < artifacts[j].Subject.Path
 	})
 
+	if len(artifacts) == 0 {
+		return nil, nil
+	}
+
+	// The manifest is committed, so its paths are repository input. Every
+	// document is opened through a handle confined to the repository: a path
+	// that leaves it, directly or through a symlink, is skipped like a missing
+	// file and never read.
+	root, err := os.OpenRoot(reg.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
 	var out []Chunk
 	for _, artifact := range artifacts {
 		rel := filepath.ToSlash(artifact.Subject.Path)
-		data, err := os.ReadFile(filepath.Join(reg.Root, filepath.FromSlash(rel)))
-		if err != nil {
+		data, ok := readDocument(root, rel)
+		if !ok {
 			continue
 		}
 		body := strings.TrimSpace(string(data))
@@ -251,6 +323,17 @@ func documentChunks(reg facet.Registry) ([]Chunk, error) {
 		}
 	}
 	return out, nil
+}
+
+// readDocument reads one generated document named by the manifest. It refuses
+// a path that is not repository-relative or contains "..", anything that is
+// not a regular file, and a file larger than MaxDocumentBytes.
+func readDocument(root *os.Root, rel string) ([]byte, bool) {
+	if !safepath.LocalRel(rel) {
+		return nil, false
+	}
+	data, err := safepath.ReadRootFile(root, rel, MaxDocumentBytes)
+	return data, err == nil
 }
 
 func firstLine(s string) string {

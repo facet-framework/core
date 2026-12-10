@@ -42,6 +42,7 @@ func measureSpecFile(file *specTestFile, reports []cucumberFeature) {
 	}
 
 	observed := map[string][]reportedSpecCase{}
+	explains := map[string]bool{}
 	for _, report := range reports {
 		var background []cucumberStep
 		for _, element := range report.Elements {
@@ -51,6 +52,7 @@ func measureSpecFile(file *specTestFile, reports []cucumberFeature) {
 			case "scenario":
 				steps := slices.Concat(background, element.Steps)
 				state := specStepState(slices.Concat(element.Before, steps, element.After))
+				explained := reportedExitCause(slices.Concat(element.Before, steps, element.After))
 				// Some Cucumber formatters put hooks in the step array.
 				sourceSteps := slices.DeleteFunc(steps, func(step cucumberStep) bool {
 					return step.Hidden && step.Line == 0
@@ -66,6 +68,7 @@ func measureSpecFile(file *specTestFile, reports []cucumberFeature) {
 				}
 				for tag := range tags {
 					observed[tag] = append(observed[tag], reportedSpecCase{element.Line, sourceSteps, state})
+					explains[tag] = explains[tag] || explained
 				}
 				background = nil
 			default:
@@ -78,8 +81,23 @@ func measureSpecFile(file *specTestFile, reports []cucumberFeature) {
 		state := specCaseState(expected[tag], observed[tag])
 		for _, result := range claims {
 			result.State = state
+			result.explainsExit = explains[tag]
 		}
 	}
+}
+
+// reportedExitCause reports whether a scenario's reported steps or hooks hold
+// a status that makes a Cucumber runner exit nonzero: failed, ambiguous,
+// undefined or pending. Skipped steps do not: a run that skipped everything
+// because a global hook crashed explains nothing.
+func reportedExitCause(steps []cucumberStep) bool {
+	for _, step := range steps {
+		switch step.Result.Status {
+		case "failed", "ambiguous", "undefined", "pending":
+			return true
+		}
+	}
+	return false
 }
 
 func specStepState(steps []cucumberStep) string {

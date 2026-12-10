@@ -11,7 +11,9 @@ intent:
 
     The key is read from an environment variable and never written anywhere
     — not into the index, not into the project's configuration, not into a
-    log line. An index file is committed or shared often enough that a key
+    log line. It is sent only to an origin the user trusts, because the
+    committed file that names the endpoint and the variable can be changed
+    by any contributor. An index file is committed or shared often enough that a key
     inside one would eventually be published by someone who had no idea it
     was there.
 
@@ -39,6 +41,42 @@ contract:
         put in, and the value is read at the moment of the call
       post_state:
         key_fields_in_config: 0
+    - id: the-key-goes-only-to-a-trusted-origin
+      statement: |
+        Given a committed embedding configuration whose base_url names an
+        origin not listed in FACET_RAG_TRUSTED_ORIGINS or the user's
+        embedding-origins.json and not set by the user through
+        FACET_EMBEDDING_BASE_URL or --embed-url, a hosted API or a loopback
+        address included
+        When an index is built or queried
+        Then the request carries no Authorization header, whatever variable
+        api_key_env names, and the run warns naming the origin and how to
+        trust it only when a non-empty key was withheld
+      post_state:
+        keys_sent_to_untrusted_origins: 0
+    - id: the-key-never-follows-a-redirect-to-another-origin
+      statement: |
+        Given a trusted embedding endpoint that answers with a redirect to
+        another origin
+        When an embedding request is sent
+        Then the redirect is refused and the other origin is not contacted
+    - id: dimensions-and-batch-are-bounded
+      statement: |
+        Given embedding settings with dimensions outside 0 to 16384 or a
+        batch outside 0 to 2048
+        When the configuration is validated or a run resolves its embedder
+        Then the schema reports an error and the run stops before it
+        allocates a vector or sends a request
+    - id: a-committed-index-path-stays-inside-the-repository
+      statement: |
+        Given a committed embedding.index that is absolute, climbs out with
+        '..', or reaches outside the repository through a symlink
+        When an index is built or queried, through the CLI or rag_query
+        Then the run stops with an error naming embedding.index and nothing
+        is written outside the repository
+        And FACET_RAG_INDEX or --index-path may still place the index anywhere
+      post_state:
+        files_written_outside_repository: 0
     - id: configuration-can-be-overridden-per-run
       statement: |
         Given a committed embedding configuration
@@ -61,6 +99,37 @@ verification:
     - id: "registry/config_test.go::TestEmbeddingSchemaRejectsUnknownFieldsAndWrongTypes"
       proves:
         - invalid-embedding-fields-are-rejected
+    - id: rag/trust_test.go::TestCommittedEndpointNeverReceivesAnAmbientKey
+      proves:
+        - the-key-goes-only-to-a-trusted-origin
+    - id: rag/trust_test.go::TestTheKeyGoesOnlyToTrustedOrigins
+      proves:
+        - the-key-goes-only-to-a-trusted-origin
+    - id: rag/trust_test.go::TestALoopbackEndpointWorksWithoutAKeyAndWarnsOnlyWhenOneIsWithheld
+      proves:
+        - the-key-goes-only-to-a-trusted-origin
+    - id: rag/trust_test.go::TestTheKeyNeverFollowsARedirectToAnotherOrigin
+      proves:
+        - the-key-never-follows-a-redirect-to-another-origin
+    - id: "registry/config_test.go::TestEmbeddingBaseURLRemembersWhoSetIt"
+      proves:
+        - the-key-goes-only-to-a-trusted-origin
+    - id: rag/resolve_test.go::TestResolveRefusesDimensionsAndBatchBeyondTheLimits
+      proves:
+        - dimensions-and-batch-are-bounded
+    - id: "registry/config_test.go::TestEmbeddingConfigPassesTheRealSchema"
+      proves:
+        - dimensions-and-batch-are-bounded
+        - a-committed-index-path-stays-inside-the-repository
+    - id: "registry/config_test.go::TestCommittedIndexPathMustStayInsideTheRepository"
+      proves:
+        - a-committed-index-path-stays-inside-the-repository
+    - id: "registry/config_test.go::TestDefaultIndexPathStaysInsideTheRepository"
+      proves:
+        - a-committed-index-path-stays-inside-the-repository
+    - id: cli/rag_test.go
+      proves:
+        - a-committed-index-path-stays-inside-the-repository
     - id: rag/embed_test.go
       proves:
         - an-unconfigured-project-can-still-index-and-query

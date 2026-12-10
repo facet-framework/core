@@ -74,7 +74,25 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("GIT_CEILING_DIRECTORIES", ceiling); err != nil {
 		panic(err)
 	}
-	os.Exit(m.Run())
+	// Explicit spec fetches record approved origins in the user's
+	// configuration directory; the suite keeps its own.
+	// A test binary started by a test as a helper shares its parent's.
+	config := ""
+	if !strings.HasPrefix(filepath.Base(os.Getenv("XDG_CONFIG_HOME")), "facet-registry-config-") {
+		dir, err := os.MkdirTemp("", "facet-registry-config-")
+		if err != nil {
+			panic(err)
+		}
+		if err := os.Setenv("XDG_CONFIG_HOME", dir); err != nil {
+			panic(err)
+		}
+		config = dir
+	}
+	code := m.Run()
+	if config != "" {
+		os.RemoveAll(config)
+	}
+	os.Exit(code)
 }
 
 // helperMark records that this process ran at all.

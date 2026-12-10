@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -213,7 +214,7 @@ func TestGlobalInflightAdmission(t *testing.T) {
 func TestPreAuthenticationLimitAndPublicExemptions(t *testing.T) {
 	s, _ := serverFixture(t)
 	// Freeze refill while checking route dispatch; no clock-sensitive sleeps.
-	s.pre = bucket{Tokens: 0, At: time.Now().Add(time.Hour)}
+	s.sources.put(testClient, bucket{Tokens: 0, At: time.Now().Add(time.Hour)})
 	denied := request(t, s, "", "GET", "/v1/capabilities", "")
 	if denied.Code != 429 || !strings.Contains(denied.Body.String(), "rate_limited") {
 		t.Fatal("limit must precede authentication", denied.Code, denied.Body.String())
@@ -224,9 +225,114 @@ func TestPreAuthenticationLimitAndPublicExemptions(t *testing.T) {
 			t.Fatal("public route consumed exhausted budget", path, got.Code)
 		}
 	}
-	s.pre = bucket{}
+	s.sources = newClientTable()
 	if got := request(t, s, "", "GET", "/v1/capabilities", ""); got.Code != 401 {
 		t.Fatal("authentication bypassed after reset", got.Code)
+	}
+}
+
+// testClient is the peer address httptest.NewRequest gives every request.
+const testClient = "192.0.2.1"
+
+// requestFrom sends a request from the given client address.
+func requestFrom(t *testing.T, s *Server, address, token, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("GET", "https://facet.example"+path, nil)
+	req.RemoteAddr = address + ":4242"
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	return rec
+}
+
+// Unauthenticated traffic from one address spends that address's budget only:
+// a client elsewhere with a valid key is still served.
+func TestUnauthenticatedFloodDoesNotStarveOtherClients(t *testing.T) {
+	s, token := serverFixture(t)
+	for i := 0; i < 500; i++ {
+		requestFrom(t, s, "198.51.100.7", "", "/v1/capabilities")
+	}
+	flooded := requestFrom(t, s, "198.51.100.7", "", "/v1/capabilities")
+	if flooded.Code != 429 {
+		t.Fatal("the flooding address was never limited", flooded.Code)
+	}
+	if got := requestFrom(t, s, "203.0.113.9", token, "/v1/capabilities"); got.Code != 200 {
+		t.Fatalf("a valid client elsewhere was refused after another address flooded: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// Unauthenticated requests from more distinct addresses than the server
+// tracks neither lock out a new client nor cost a scan: the tables forget the
+// oldest addresses instead of refusing new ones.
+func TestDistinctAddressFloodDoesNotLockOutNewClients(t *testing.T) {
+	s, token := serverFixture(t)
+	for i := 0; i < trackedClients+10; i++ {
+		requestFrom(t, s, fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255), "facet_k_wrong", "/v1/capabilities")
+		requestFrom(t, s, fmt.Sprintf("2001:db8:%x::1", i), "", "/v1/capabilities")
+	}
+	for name, table := range map[string]*clientTable{"sources": s.sources, "failures": s.failures} {
+		if n := len(table.current) + len(table.previous); n > trackedClients {
+			t.Fatalf("%s holds %d clients, more than %d", name, n, trackedClients)
+		}
+	}
+	if got := requestFrom(t, s, "203.0.113.9", token, "/v1/capabilities"); got.Code != 200 {
+		t.Fatalf("a new client with a valid key was refused after a distinct-address flood: %d %s", got.Code, got.Body.String())
+	}
+	if got := requestFrom(t, s, "2001:db8:ffff:1::7", token, "/v1/capabilities"); got.Code != 200 {
+		t.Fatalf("a new IPv6 client with a valid key was refused: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// Addresses of one IPv6 /64 share one budget; IPv4 addresses do not.
+func TestIPv6AddressesShareTheirSlash64Budget(t *testing.T) {
+	s, _ := serverFixture(t)
+	for i := 0; i < attemptBurst; i++ {
+		requestFrom(t, s, fmt.Sprintf("2001:db8:1:2::%x", i+1), "", "/v1/capabilities")
+	}
+	if got := requestFrom(t, s, "2001:db8:1:2:ffff::1", "", "/v1/capabilities"); got.Code != 429 {
+		t.Fatalf("a fresh address in an exhausted /64 was not limited: %d", got.Code)
+	}
+	if got := requestFrom(t, s, "2001:db8:1:3::1", "", "/v1/capabilities"); got.Code != 401 {
+		t.Fatalf("the neighbouring /64 shared the exhausted budget: %d", got.Code)
+	}
+}
+
+// Failed authentications have their own, smaller budget: an address that keeps
+// failing is refused before its credentials are checked.
+func TestFailedAuthenticationsAreBudgetedSeparately(t *testing.T) {
+	s, _ := serverFixture(t)
+	codes := map[int]int{}
+	for i := 0; i < failureBurst+5; i++ {
+		codes[requestFrom(t, s, "198.51.100.8", "facet_k_wrong", "/v1/capabilities").Code]++
+	}
+	if codes[401] != failureBurst || codes[429] != 5 {
+		t.Fatalf("failed authentications were not budgeted: %v", codes)
+	}
+}
+
+// One principal holds at most principalConcurrency of the shared slots, so it
+// cannot take all of them from other principals.
+func TestOnePrincipalCannotTakeEverySlot(t *testing.T) {
+	s, _ := serverFixture(t)
+	for i := 0; i < principalConcurrency; i++ {
+		if !s.acquire("key:one") {
+			t.Fatalf("slot %d refused below the per-principal cap", i)
+		}
+	}
+	if s.acquire("key:one") {
+		t.Fatal("a principal took more than its share of the processing slots")
+	}
+	if !s.acquire("key:two") {
+		t.Fatal("another principal found no slot")
+	}
+	s.release("key:two", true)
+	for i := 0; i < principalConcurrency; i++ {
+		s.release("key:one", true)
+	}
+	if len(s.inflight) != 0 || len(s.active) != 0 {
+		t.Fatalf("slots leaked: %d in flight, %v active", len(s.inflight), s.active)
 	}
 }
 
