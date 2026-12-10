@@ -5,6 +5,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/). Release candidates may still
 change any public API, flag or schema.
 
+## 0.1.0-rc.9
+
+### Added
+- `.facetrc.yaml` accepts several ADR, BPMN and DMN directories, each with a
+  label: `adr.directories`, `bpmn.directories` and `dmn.directories` list
+  `{label, path}` entries, and a BPMN or DMN entry may set its own
+  `maintained_by`, `tool` and `url` over the section's. `directory` stays the
+  short form for one directory; a section sets one form or the other.
+  `facet adr propose-status` finds an ADR in any configured directory, and the
+  model write guard judges a file by the directory that contains it. Readers
+  may show the labels; FACET Atlas reads only the default ADR, BPMN and DMN
+  directory until it is built on this Core version.
+
+### Changed
+- `facet ui` installs FACET Atlas 0.1.0-rc.7 by default.
+
 ## 0.1.0-rc.8
 
 ### Breaking

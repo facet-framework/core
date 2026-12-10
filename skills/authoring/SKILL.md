@@ -250,7 +250,8 @@ contradictory results.
 
 **Decisions.** Write a decision record only when at least two real
 alternatives were weighed and the choice binds future work. Put it in the ADR
-directory (`docs/adr` unless `.facetrc.yaml` sets `adr.directory`) with its
+directory (`docs/adr` unless `.facetrc.yaml` sets `adr.directory`; with several
+`adr.directories`, the one the decision belongs to) with its
 context, the decision and the reason for it, and list the file in
 `intent.decision_records` of every record it shapes. The record keeps the
 summary; the decision record keeps the reasoning. A bug fix that restores

@@ -609,6 +609,24 @@ alongside the records. The optional `tool` names the modeler, and the optional
 `url` is an HTTPS location for model maintenance or ownership. Omitted sections
 leave ownership undeclared while readers can still use the default directories.
 
+Instead of `directory`, a section MAY list several directories under
+`directories`, each with a `label` readers may show and a `path` relative to the
+repository root. Labels and paths MUST be unique within the section, and a
+section MUST NOT set both `directory` and `directories`. An entry MAY set its
+own `maintained_by`, `tool` and `url`; what it leaves out comes from the
+section. A model inside nested directories belongs to the innermost one.
+
+```yaml
+bpmn:
+  tool: Camunda Modeler
+  directories:
+    - label: Ordering
+      path: docs/bpmn/ordering
+    - label: Shipping
+      path: services/shipping/processes
+      maintained_by: registry
+```
+
 The FACET agent hook denies file writes and shell writes with identifiable
 targets inside modeler-maintained directories. It names the maintenance tool
 and asks the agent to describe the proposed change in the ticket. Reads and
@@ -1394,7 +1412,7 @@ trackers:
 
 #### 5.4.6 ADR directory
 
-`.facetrc.yaml` MAY carry `adr: {directory: <path>}` to name the project-relative directory its decision records live in; absent, it is `docs/adr`. A path that leaves the repository is a configuration error, and tooling MUST NOT read Markdown outside the configured directory.
+`.facetrc.yaml` MAY carry `adr: {directory: <path>}` to name the project-relative directory its decision records live in; absent, it is `docs/adr`. To keep decision records in several directories, it MAY carry `adr: {directories: [{label: <label>, path: <path>}, ...]}` instead, with labels and paths unique; a section MUST NOT set both forms. A path that leaves the repository is a configuration error, and tooling MUST NOT read Markdown outside the configured directories.
 
 #### 5.4.7 Forges
 

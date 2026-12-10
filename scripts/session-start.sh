@@ -41,7 +41,8 @@ Working rules:
   Never invent owner facts, permissions, entry points or usage history.
 - Write a decision record only when at least two real alternatives were
   weighed and the choice binds future work. Put it in the ADR directory
-  (docs/adr unless .facetrc.yaml sets adr.directory) with its context, the
+  (docs/adr unless .facetrc.yaml sets adr.directory; with several
+  adr.directories, the one the decision belongs to) with its context, the
   decision and the reason for it, and list it in 'intent.decision_records' of
   every record it shapes. A bug fix that restores intended behaviour, a
   refactor without a new rule, or a single edge-case scenario needs none.
@@ -138,7 +139,8 @@ Working rules:
   Never invent owner facts, permissions, entry points or usage history.
 - Write a decision record only when at least two real alternatives were
   weighed and the choice binds future work. Put it in the ADR directory
-  (docs/adr unless .facetrc.yaml sets adr.directory) with its context, the
+  (docs/adr unless .facetrc.yaml sets adr.directory; with several
+  adr.directories, the one the decision belongs to) with its context, the
   decision and the reason for it, and list it in 'intent.decision_records' of
   every record it shapes. A bug fix that restores intended behaviour, a
   refactor without a new rule, or a single edge-case scenario needs none.

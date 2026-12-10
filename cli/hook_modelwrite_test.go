@@ -21,6 +21,29 @@ bpmn:
 `
 	const defaultDMN = "dmn: {}\n"
 	const defaultBPMN = "bpmn:\n  tool: Process Modeler\n"
+	const labelled = `bpmn:
+  tool: Process Modeler
+  directories:
+    - label: Ordering
+      path: models/processes
+    - label: Shipping
+      path: other/shipping
+      tool: Shipping Modeler
+    - label: Drafts
+      path: models/processes/drafts
+      maintained_by: registry
+`
+	// The nested directory listed first: the deepest directory decides,
+	// not the last one listed.
+	const nestedFirst = `bpmn:
+  tool: Process Modeler
+  directories:
+    - label: Drafts
+      path: models/processes/drafts
+      maintained_by: registry
+    - label: Ordering
+      path: models/processes
+`
 	tests := []struct {
 		name, config, tool, field, value, workdir, path, owner string
 	}{
@@ -51,6 +74,12 @@ bpmn:
 		{name: "Bash reads and prints path", config: config, tool: "Bash", field: "command", value: `cat < models/decisions/a.dmn; printf '%s' 'touch models/decisions/a.dmn'`},
 		{name: "Bash copies out", config: config, tool: "Bash", field: "command", value: `cp models/decisions/a.dmn other/a.dmn`},
 		{name: "Bash reads with sed", config: config, tool: "Bash", field: "command", value: `sed -e 's/x/y/' models/decisions/a.dmn`},
+		{name: "labelled directory inherits section tool", config: labelled, tool: "Write", field: "file_path", value: "models/processes/a.bpmn", path: "models/processes/a.bpmn", owner: "Process Modeler"},
+		{name: "labelled directory overrides tool", config: labelled, tool: "Write", field: "file_path", value: "other/shipping/a.bpmn", path: "other/shipping/a.bpmn", owner: "Shipping Modeler"},
+		{name: "nested labelled directory overrides ownership", config: labelled, tool: "Write", field: "file_path", value: "models/processes/drafts/a.bpmn"},
+		{name: "nested directory listed first still decides", config: nestedFirst, tool: "Write", field: "file_path", value: "models/processes/drafts/a.bpmn"},
+		{name: "outer directory listed last guards its own files", config: nestedFirst, tool: "Write", field: "file_path", value: "models/processes/a.bpmn", path: "models/processes/a.bpmn", owner: "Process Modeler"},
+		{name: "outside every labelled directory", config: labelled, tool: "Write", field: "file_path", value: "other/a.bpmn"},
 		{name: "Bash cd inside subshell stays local", config: config, tool: "Bash", field: "command", value: `(cd models/decisions && pwd); touch a.dmn`},
 	}
 	for _, tc := range tests {

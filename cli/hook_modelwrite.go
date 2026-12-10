@@ -59,15 +59,29 @@ func hookModelWriteReason(cmd *cobra.Command, in hookInput) string {
 		if cfg == nil {
 			return ""
 		}
-		model := cfg.DMN
+		section, directories := cfg.DMN, cfg.DMNDirectories()
 		if ext == ".bpmn" {
-			model = cfg.BPMN
+			section, directories = cfg.BPMN, cfg.BPMNDirectories()
 		}
-		if model == nil || model.MaintainedBy != facet.ModelMaintainedByModeler {
+		// An undeclared section makes no claim about where its models are
+		// maintained, so it guards nothing.
+		if section == nil {
 			return ""
 		}
-		inside, err := filepath.Rel(filepath.Join(root, filepath.FromSlash(model.Directory)), path)
-		if err != nil || inside == "." || !filepath.IsLocal(inside) {
+		// Each directory carries its own maintenance; the deepest directory
+		// that contains the file decides, so a nested directory can differ
+		// from the one around it.
+		var model *facet.ModelDirectory
+		for i := range directories {
+			inside, err := filepath.Rel(filepath.Join(root, filepath.FromSlash(directories[i].Path)), path)
+			if err != nil || inside == "." || !filepath.IsLocal(inside) {
+				continue
+			}
+			if model == nil || len(directories[i].Path) > len(model.Path) {
+				model = &directories[i]
+			}
+		}
+		if model == nil || model.MaintainedBy != facet.ModelMaintainedByModeler {
 			return ""
 		}
 		tool := model.Tool

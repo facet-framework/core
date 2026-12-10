@@ -3,6 +3,7 @@ package facet
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -674,6 +675,44 @@ func TestADRDirectoryConfiguration(t *testing.T) {
 	var cfg *Config
 	if cfg.ADRDirectory() != ADRReadDirectory {
 		t.Fatal("nil config lost default")
+	}
+	if got := cfg.ADRDirectories(); !reflect.DeepEqual(got, []LabeledDirectory{{Path: ADRReadDirectory}}) {
+		t.Fatalf("nil config directories = %+v", got)
+	}
+}
+
+func TestADRDirectoriesConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, refusal string
+		want                  []LabeledDirectory
+	}{
+		{"short form", "adr:\n  directory: architecture\n", "", []LabeledDirectory{{Path: "architecture"}}},
+		{"labelled list", "adr:\n  directories:\n    - {label: Platform, path: docs/adr}\n    - {label: Mobile, path: apps/mobile/decisions}\n", "",
+			[]LabeledDirectory{{Label: "Platform", Path: "docs/adr"}, {Label: "Mobile", Path: "apps/mobile/decisions"}}},
+		{"both forms", "adr:\n  directory: docs/adr\n  directories:\n    - {label: A, path: a}\n", "adr.directory and adr.directories are both set", nil},
+		{"empty label", "adr:\n  directories:\n    - {label: ' ', path: a}\n", "adr.directories[0].label", nil},
+		{"escaping path", "adr:\n  directories:\n    - {label: A, path: ../a}\n", "adr.directories[0].path", nil},
+		{"duplicate label", "adr:\n  directories:\n    - {label: A, path: a}\n    - {label: A, path: b}\n", "adr.directories[1].label", nil},
+		{"duplicate path", "adr:\n  directories:\n    - {label: A, path: a}\n    - {label: B, path: a}\n", "adr.directories[1].path", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := LoadConfig(project(t, tc.config))
+			if tc.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refusal) {
+					t.Fatalf("error = %v, want one naming %q", err, tc.refusal)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.ADRDirectories(); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("directories = %+v, want %+v", got, tc.want)
+			}
+			if cfg.ADRDirectory() != tc.want[0].Path {
+				t.Fatalf("first directory = %q, want %q", cfg.ADRDirectory(), tc.want[0].Path)
+			}
+		})
 	}
 }
 

@@ -52,7 +52,7 @@ type Config struct {
 	TestFeaturePrefix   string   `yaml:"test_feature_prefix"`
 	TestFeaturePrefixes []string `yaml:"test_feature_prefixes"`
 
-	// ADR configures the project-wide directory read by the ADR plugin.
+	// ADR configures the project-wide directories read by the ADR plugin.
 	ADR ADRConfig `yaml:"adr"`
 
 	// RecordMedia declares the base directory for feature and scenario images and videos.
@@ -137,16 +137,82 @@ type RecordMediaConfig struct {
 }
 
 // ADRConfig is the optional ADR reader configuration in .facetrc.yaml.
+// Directory is the short form for a single unlabelled directory; Directories
+// lists several, each with a label. A section declares one form or the other.
 type ADRConfig struct {
-	Directory string `yaml:"directory"`
+	Directory   string             `yaml:"directory"`
+	Directories []LabeledDirectory `yaml:"directories"`
 }
 
-// ADRDirectory returns the project ADR directory, including for a nil Config.
+// LabeledDirectory is one entry of an 'adr.directories' list: a directory
+// relative to the repository root and the label readers may show for it.
+type LabeledDirectory struct {
+	Label string `yaml:"label"`
+	Path  string `yaml:"path"`
+}
+
+// ADRDirectories returns every configured ADR directory, including for a nil
+// Config. The short form and the default answer one entry with an empty label.
+func (c *Config) ADRDirectories() []LabeledDirectory {
+	if c != nil && len(c.ADR.Directories) > 0 {
+		return append([]LabeledDirectory(nil), c.ADR.Directories...)
+	}
+	return []LabeledDirectory{{Path: c.ADRDirectory()}}
+}
+
+// ADRDirectory returns the project's first ADR directory, including for a nil
+// Config. A project with several directories has to use ADRDirectories.
 func (c *Config) ADRDirectory() string {
+	if c != nil && len(c.ADR.Directories) > 0 {
+		return c.ADR.Directories[0].Path
+	}
 	if c != nil && c.ADR.Directory != "" {
 		return c.ADR.Directory
 	}
 	return ADRReadDirectory
+}
+
+func (a ADRConfig) validate() error {
+	if a.Directory != "" && len(a.Directories) > 0 {
+		return fmt.Errorf("adr.directory and adr.directories are both set; use one or the other")
+	}
+	if a.Directory != "" && !ValidReadDir(a.Directory) {
+		return fmt.Errorf("adr.directory %q must be a directory inside the repository, relative to its root", a.Directory)
+	}
+	entries := make([]LabeledDirectory, len(a.Directories))
+	copy(entries, a.Directories)
+	return validateLabeledDirectories("adr", entries)
+}
+
+// validateLabeledDirectories checks a 'directories' list: every entry has a
+// label and a path, the path stays inside the repository, and neither a
+// label nor a path appears twice. A repeated label would leave a reader two
+// groups it cannot tell apart; a repeated path would list each file twice.
+func validateLabeledDirectories(section string, entries []LabeledDirectory) error {
+	labels := map[string]bool{}
+	paths := map[string]bool{}
+	for i, e := range entries {
+		key := fmt.Sprintf("%s.directories[%d]", section, i)
+		if strings.TrimSpace(e.Label) == "" {
+			return fmt.Errorf("%s.label must not be empty", key)
+		}
+		if strings.TrimSpace(e.Label) != e.Label {
+			// "A" and "A " would read as one group with two entries.
+			return fmt.Errorf("%s.label %q must not start or end with a space", key, e.Label)
+		}
+		if !ValidReadDir(e.Path) {
+			return fmt.Errorf("%s.path %q must be a directory inside the repository, relative to its root", key, e.Path)
+		}
+		if labels[e.Label] {
+			return fmt.Errorf("%s.label %q is used twice", key, e.Label)
+		}
+		if paths[e.Path] {
+			return fmt.Errorf("%s.path %q is listed twice", key, e.Path)
+		}
+		labels[e.Label] = true
+		paths[e.Path] = true
+	}
+	return nil
 }
 
 const (
@@ -157,56 +223,146 @@ const (
 	ModelMaintainedByRegistry = "registry"
 )
 
-// ModelConfig describes a declared model directory and where it is maintained.
+// ModelConfig describes the declared model directories and where they are
+// maintained. Directory is the short form for a single unlabelled directory;
+// Directories lists several, each with a label. MaintainedBy, Tool and URL
+// apply to every directory unless an entry sets its own.
 //
 // @facet: registry/layout/multi-registry
 // @facet-role: config
 type ModelConfig struct {
-	Directory    string `yaml:"directory"`
+	Directory    string           `yaml:"directory"`
+	Directories  []ModelDirectory `yaml:"directories"`
+	MaintainedBy string           `yaml:"maintained_by"`
+	Tool         string           `yaml:"tool"`
+	URL          string           `yaml:"url"`
+}
+
+// ModelDirectory is one model directory with its label and where its models
+// are maintained. After loading, an entry carries the section's values for
+// every field it left empty.
+type ModelDirectory struct {
+	Label        string `yaml:"label"`
+	Path         string `yaml:"path"`
 	MaintainedBy string `yaml:"maintained_by"`
 	Tool         string `yaml:"tool"`
 	URL          string `yaml:"url"`
 }
 
-// DMNDirectory returns the project DMN directory, including for a nil Config.
+// DMNDirectory returns the project's first DMN directory, including for a nil
+// Config. A project with several directories has to use DMNDirectories.
 func (c *Config) DMNDirectory() string {
-	if c != nil && c.DMN != nil && c.DMN.Directory != "" {
-		return c.DMN.Directory
-	}
-	return defaultDMNDirectory
+	return c.modelDirectories(c.dmn(), defaultDMNDirectory)[0].Path
 }
 
-// BPMNDirectory returns the project BPMN directory, including for a nil Config.
+// BPMNDirectory returns the project's first BPMN directory, including for a
+// nil Config. A project with several directories has to use BPMNDirectories.
 func (c *Config) BPMNDirectory() string {
-	if c != nil && c.BPMN != nil && c.BPMN.Directory != "" {
-		return c.BPMN.Directory
+	return c.modelDirectories(c.bpmn(), defaultBPMNDirectory)[0].Path
+}
+
+// DMNDirectories returns every DMN directory with its effective maintenance,
+// including for a nil Config. Without a declared section the one entry has
+// the default path and no maintenance fields: an undeclared section makes no
+// claim about where its models are maintained.
+func (c *Config) DMNDirectories() []ModelDirectory {
+	return c.modelDirectories(c.dmn(), defaultDMNDirectory)
+}
+
+// BPMNDirectories returns every BPMN directory with its effective
+// maintenance, including for a nil Config; see DMNDirectories.
+func (c *Config) BPMNDirectories() []ModelDirectory {
+	return c.modelDirectories(c.bpmn(), defaultBPMNDirectory)
+}
+
+func (c *Config) dmn() *ModelConfig {
+	if c == nil {
+		return nil
 	}
-	return defaultBPMNDirectory
+	return c.DMN
+}
+
+func (c *Config) bpmn() *ModelConfig {
+	if c == nil {
+		return nil
+	}
+	return c.BPMN
+}
+
+func (c *Config) modelDirectories(m *ModelConfig, fallback string) []ModelDirectory {
+	if m == nil {
+		return []ModelDirectory{{Path: fallback}}
+	}
+	if len(m.Directories) > 0 {
+		return append([]ModelDirectory(nil), m.Directories...)
+	}
+	path := m.Directory
+	if path == "" {
+		path = fallback
+	}
+	return []ModelDirectory{{Path: path, MaintainedBy: m.MaintainedBy, Tool: m.Tool, URL: m.URL}}
 }
 
 func (m *ModelConfig) applyDefaults(section, directory string) error {
 	if m == nil {
 		return nil
 	}
-	if m.Directory == "" {
-		m.Directory = directory
+	if m.Directory != "" && len(m.Directories) > 0 {
+		return fmt.Errorf("%s.directory and %s.directories are both set; use one or the other", section, section)
 	}
-	if !ValidReadDir(m.Directory) {
-		return fmt.Errorf("invalid %s.directory", section)
-	}
-	switch m.MaintainedBy {
-	case "":
-		m.MaintainedBy = ModelMaintainedByModeler
-	case ModelMaintainedByModeler, ModelMaintainedByRegistry:
-	default:
-		return fmt.Errorf("invalid %s.maintained_by %q: expected modeler or registry", section, m.MaintainedBy)
-	}
-	if m.URL != "" {
-		u, err := url.Parse(m.URL)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
-			!strings.HasPrefix(m.URL, "https://") || strings.ContainsAny(m.URL, " \t\r\n") {
-			return fmt.Errorf("invalid %s.url: expected an HTTPS URL", section)
+	if len(m.Directories) == 0 {
+		if m.Directory == "" {
+			m.Directory = directory
 		}
+		if !ValidReadDir(m.Directory) {
+			return fmt.Errorf("invalid %s.directory", section)
+		}
+	}
+	var err error
+	if m.MaintainedBy, err = modelMaintainer(section, m.MaintainedBy, ModelMaintainedByModeler); err != nil {
+		return err
+	}
+	if err := validModelURL(section, m.URL); err != nil {
+		return err
+	}
+	labeled := make([]LabeledDirectory, len(m.Directories))
+	for i := range m.Directories {
+		d := &m.Directories[i]
+		key := fmt.Sprintf("%s.directories[%d]", section, i)
+		labeled[i] = LabeledDirectory{Label: d.Label, Path: d.Path}
+		if d.MaintainedBy, err = modelMaintainer(key, d.MaintainedBy, m.MaintainedBy); err != nil {
+			return err
+		}
+		if d.Tool == "" {
+			d.Tool = m.Tool
+		}
+		if d.URL == "" {
+			d.URL = m.URL
+		} else if err := validModelURL(key, d.URL); err != nil {
+			return err
+		}
+	}
+	return validateLabeledDirectories(section, labeled)
+}
+
+func modelMaintainer(key, value, fallback string) (string, error) {
+	switch value {
+	case "":
+		return fallback, nil
+	case ModelMaintainedByModeler, ModelMaintainedByRegistry:
+		return value, nil
+	}
+	return "", fmt.Errorf("invalid %s.maintained_by %q: expected modeler or registry", key, value)
+}
+
+func validModelURL(key, value string) error {
+	if value == "" {
+		return nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+		!strings.HasPrefix(value, "https://") || strings.ContainsAny(value, " \t\r\n") {
+		return fmt.Errorf("invalid %s.url: expected an HTTPS URL", key)
 	}
 	return nil
 }
@@ -446,8 +602,8 @@ func decodeConfig(cfg *Config, path string, data []byte, selected string, frozen
 	if cfg.RecordMedia != nil && !ValidReadDir(cfg.RecordMedia.Directory) {
 		return nil, fmt.Errorf("%s: record_media.directory must be relative to the repository root", ConfigName)
 	}
-	if cfg.ADR.Directory != "" && !ValidReadDir(cfg.ADR.Directory) {
-		return nil, fmt.Errorf("%s: adr.directory %q must be a directory inside the repository, relative to its root", ConfigName, cfg.ADR.Directory)
+	if err := cfg.ADR.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", ConfigName, err)
 	}
 	if err := cfg.DMN.applyDefaults("dmn", defaultDMNDirectory); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigName, err)

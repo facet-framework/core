@@ -141,12 +141,19 @@
     "adr": {
       "type": "object",
       "description": "Project-wide ADR reader configuration.",
+      "not": { "required": ["directory", "directories"] },
       "properties": {
         "directory": {
           "type": "string",
           "pattern": "^(([A-Za-z0-9_][A-Za-z0-9_.-]*)(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)?$",
-          "description": "ADR directory relative to the repository root. Omitted or empty uses docs/adr.",
+          "description": "ADR directory relative to the repository root. Omitted or empty uses docs/adr. The short form for a single directory; not combined with directories.",
           "default": "docs/adr"
+        },
+        "directories": {
+          "type": "array",
+          "description": "Several ADR directories, each with a label readers may show for it. Not combined with directory.",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/labeledDirectory" }
         }
       },
       "additionalProperties": false
@@ -154,12 +161,19 @@
     "dmn": {
       "type": "object",
       "description": "Project-wide DMN model directory and ownership.",
+      "not": { "required": ["directory", "directories"] },
       "properties": {
         "directory": {
           "type": "string",
           "pattern": "^(([A-Za-z0-9_][A-Za-z0-9_.-]*)(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)?$",
-          "description": "DMN directory relative to the repository root. Omitted or empty uses rules.",
+          "description": "DMN directory relative to the repository root. Omitted or empty uses rules. The short form for a single directory; not combined with directories.",
           "default": "rules"
+        },
+        "directories": {
+          "type": "array",
+          "description": "Several DMN directories, each with a label readers may show for it. Not combined with directory.",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/labeledModelDirectory" }
         },
         "maintained_by": {
           "$ref": "#/$defs/modelMaintainer",
@@ -178,12 +192,19 @@
     "bpmn": {
       "type": "object",
       "description": "Project-wide BPMN model directory and ownership.",
+      "not": { "required": ["directory", "directories"] },
       "properties": {
         "directory": {
           "type": "string",
           "pattern": "^(([A-Za-z0-9_][A-Za-z0-9_.-]*)(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)?$",
-          "description": "BPMN directory relative to the repository root. Omitted or empty uses docs/bpmn.",
+          "description": "BPMN directory relative to the repository root. Omitted or empty uses docs/bpmn. The short form for a single directory; not combined with directories.",
           "default": "docs/bpmn"
+        },
+        "directories": {
+          "type": "array",
+          "description": "Several BPMN directories, each with a label readers may show for it. Not combined with directory.",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/labeledModelDirectory" }
         },
         "maintained_by": {
           "$ref": "#/$defs/modelMaintainer",
@@ -646,6 +667,52 @@
     "description": "A top-level section this schema does not define belongs to an installed product, which reads and validates it. Core accepts it as long as it is a mapping, so a project that configures a product keeps working with a FACET build that does not carry the product."
   },
   "$defs": {
+    "labeledDirectory": {
+      "type": "object",
+      "required": ["label", "path"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$",
+          "description": "Name readers may show for the directory; unique within its section."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$",
+          "description": "Directory relative to the repository root; unique within its section."
+        }
+      },
+      "additionalProperties": false
+    },
+    "labeledModelDirectory": {
+      "type": "object",
+      "required": ["label", "path"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$",
+          "description": "Name readers may show for the directory; unique within its section."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$",
+          "description": "Directory relative to the repository root; unique within its section."
+        },
+        "maintained_by": {
+          "$ref": "#/$defs/modelMaintainer",
+          "description": "Overrides the section's maintained_by for this directory."
+        },
+        "tool": {
+          "type": "string",
+          "description": "Overrides the section's tool for this directory."
+        },
+        "url": {
+          "$ref": "#/$defs/modelMaintenanceURL",
+          "description": "Overrides the section's url for this directory."
+        }
+      },
+      "additionalProperties": false
+    },
     "lintSeverity": {
       "enum": ["off", "warning", "error"]
     },

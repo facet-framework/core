@@ -6,7 +6,8 @@ lifecycle: active
 intent:
   summary: |
     Produce a read-only ADR status review artifact from the configured ADR
-    scope (adr.directory in .facetrc.yaml, default docs/adr), with reason, diff and optional existing successor metadata. It
+    scope (adr.directory or the labelled adr.directories in .facetrc.yaml,
+    default docs/adr), with reason, diff and optional existing successor metadata. It
     proposes a status change for review and never writes it: no tool grant,
     branch, file, commit, PR or acceptance is created by this command.
 contract:
@@ -61,11 +62,21 @@ contract:
         When a status proposal requests superseded with that successor
         Then source and successor paths use architecture/decisions
         And the diff names the configured source path
+    - id: proposal-searches-every-configured-directory
+      statement: |
+        Given adr.directories lists several labelled directories
+        When a status proposal names an ADR by its path or by a file name found in exactly one of them
+        Then the proposal reads the ADR from that directory
+        And a superseded proposal accepts a successor from another configured directory
+        And a file name found in more than one directory is refused as ambiguous instead of taken from the first
 verification:
   unit_tests:
     - id: "registry/adr_proposal_test.go::TestADRProposalConfiguredDirectory"
       proves:
         - proposal-uses-configured-adr-directory
+    - id: "registry/adr_proposal_test.go::TestADRProposalSeveralDirectories"
+      proves:
+        - proposal-searches-every-configured-directory
     - id: registry/adr_proposal_test.go
       proves:
         - proposal-preserves-source-and-suffix

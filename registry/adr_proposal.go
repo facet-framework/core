@@ -63,7 +63,57 @@ type ADRStatusProposal struct {
 
 func adrRelativePath(path, directory string) string { return strings.TrimPrefix(path, directory+"/") }
 
-// ProposeADRStatus reads only the ADR plugin's existing scope. A missing or
+// locateADR finds the configured directory an ADR path belongs to and reads
+// the file there. A path that starts with a configured directory belongs to
+// the longest such directory. A bare file name is looked up in every
+// directory; found in more than one, it is refused as ambiguous rather than
+// taken from the first, since the proposal would otherwise change a decision
+// the caller did not mean. It answers the configured directory, its resolved
+// absolute path, the path relative to it and the file's body.
+func locateADR(root string, directories []LabeledDirectory, path string) (string, string, string, string, error) {
+	match := -1
+	for i, d := range directories {
+		if strings.HasPrefix(path, d.Path+"/") && (match < 0 || len(d.Path) > len(directories[match].Path)) {
+			match = i
+		}
+	}
+	candidates := directories
+	if match >= 0 {
+		candidates = directories[match : match+1]
+	}
+	type found struct{ directory, dir, rel, body string }
+	var hits []found
+	var firstErr error
+	for _, d := range candidates {
+		dir, err := ResolveReadDir(root, d.Path)
+		if err != nil {
+			return "", "", "", "", err
+		}
+		rel := adrRelativePath(path, d.Path)
+		body, err := ReadRepoFile(dir, rel, ".md")
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		hits = append(hits, found{d.Path, dir, rel, body})
+	}
+	switch len(hits) {
+	case 0:
+		return "", "", "", "", firstErr
+	case 1:
+		return hits[0].directory, hits[0].dir, hits[0].rel, hits[0].body, nil
+	}
+	names := make([]string, len(hits))
+	for i, h := range hits {
+		names[i] = h.directory + "/" + h.rel
+	}
+	return "", "", "", "", fmt.Errorf("ADR %q exists in several ADR directories (%s); name it with its directory", path, strings.Join(names, ", "))
+}
+
+// ProposeADRStatus reads only the ADR plugin's existing scope: every configured
+// ADR directory, and the successor may live in another one than the source. A missing or
 // ambiguous status is refused; dates and other suffix prose stay opaque.
 func ProposeADRStatus(root, path, target, reason, successor string) (ADRStatusProposal, error) {
 	requested := target
@@ -76,13 +126,8 @@ func ProposeADRStatus(root, path, target, reason, successor string) (ADRStatusPr
 	if err != nil {
 		return proposal, err
 	}
-	directory := cfg.ADRDirectory()
-	dir, err := ResolveReadDir(root, directory)
-	if err != nil {
-		return proposal, err
-	}
-	path = adrRelativePath(path, directory)
-	body, err := ReadRepoFile(dir, path, ".md")
+	directories := cfg.ADRDirectories()
+	directory, dir, path, body, err := locateADR(root, directories, path)
 	if err != nil {
 		return proposal, err
 	}
@@ -132,22 +177,22 @@ func ProposeADRStatus(root, path, target, reason, successor string) (ADRStatusPr
 		if successor == "" {
 			return proposal, fmt.Errorf("superseded requires an existing different successor ADR")
 		}
-		successor = adrRelativePath(successor, directory)
-		if _, err := ReadRepoFile(dir, successor, ".md"); err != nil {
+		nextDirectory, nextDir, next, _, err := locateADR(root, directories, successor)
+		if err != nil {
 			return proposal, fmt.Errorf("successor: %w", err)
 		}
 		sourceInfo, err := os.Stat(filepath.Join(dir, filepath.FromSlash(path)))
 		if err != nil {
 			return proposal, err
 		}
-		nextInfo, err := os.Stat(filepath.Join(dir, filepath.FromSlash(successor)))
+		nextInfo, err := os.Stat(filepath.Join(nextDir, filepath.FromSlash(next)))
 		if err != nil {
 			return proposal, err
 		}
 		if os.SameFile(sourceInfo, nextInfo) {
 			return proposal, fmt.Errorf("the successor must be a different ADR")
 		}
-		proposal.Successor = directory + "/" + successor
+		proposal.Successor = nextDirectory + "/" + next
 	} else if successor != "" {
 		return proposal, fmt.Errorf("a successor is only metadata for a superseded proposal")
 	}
