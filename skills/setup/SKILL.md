@@ -295,8 +295,21 @@ One question each, all optional:
 | Browser reader | Recommended. Run `facet ui`. On first use, Core downloads FACET Atlas after the user agrees. Follow the `ui` skill for non-interactive setup. | The address it prints |
 | Plugins | `facet plugin list`; add only on an explicit request with a source | `list` shows it with its grant |
 | Wiki | only where `facet --help` lists the wiki (not in Core): its `new` command or the Confluence import | its `check` command green |
-| Semantic search | `facet rag index`; the key only from an environment variable — ask for the variable's name, never the key | `facet rag query` returns hits |
+| Semantic search | `facet rag index`; the key only from an environment variable — ask for the variable's name, never the key. The key is sent only to an origin the user trusts outside the repository (`FACET_RAG_TRUSTED_ORIGINS` or `<config dir>/facet/embedding-origins.json`); ask the user to trust the endpoint's origin, never write that trust into the repository | `facet rag query` returns hits |
 | Test runners | `facet test` with a runner from `.facetrc.yaml` | scenarios reported as measured |
+
+For test runners, ask whether the project already runs Cucumber (godog,
+cucumber-js, the Cypress Cucumber preprocessor). If it does, offer
+`scenarios: record` on that runner with `report: cucumber-json`: `facet test`
+then runs each active record scenario as a generated feature, passes the
+paths as `"$@"` and reports every scenario as passed, failed, unproven or
+not-run. Ask whether missing proof should fail the run (`fail_on: [failed,
+unproven]`) and whether the runner needs its specs under its own project
+(`features_dir`). A runner only this checkout uses goes into the ignored
+`.facet/runners.local.yaml`, never into `.facetrc.yaml`. Step libraries read
+`pre_state` and `post_state` from the file named in `FACET_SCENARIOS`. Write
+no `@case` tags into records; `facet test` generates them (FACET §5.4.11).
+**Proof:** `facet test` lists the record scenarios with their states.
 
 ## Step 9 — Close
 

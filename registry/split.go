@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goccy/go-yaml"
+	"github.com/facet-framework/core/internal/yamlguard"
 )
 
 // SplitLoss is one thing that stood in the parent record and is in none of the
@@ -53,7 +53,7 @@ var splitExempt = map[string]bool{
 // @facet-role: primary
 func CheckSplit(parentYAML []byte, childrenYAML map[string][]byte) (SplitCheck, error) {
 	var parent map[string]any
-	if err := yaml.Unmarshal(parentYAML, &parent); err != nil {
+	if err := yamlguard.Unmarshal(parentYAML, &parent); err != nil {
 		return SplitCheck{}, fmt.Errorf("parsing the parent record: %w", err)
 	}
 
@@ -65,7 +65,7 @@ func CheckSplit(parentYAML []byte, childrenYAML map[string][]byte) (SplitCheck, 
 	sort.Strings(names)
 	for _, name := range names {
 		var c map[string]any
-		if err := yaml.Unmarshal(childrenYAML[name], &c); err != nil {
+		if err := yamlguard.Unmarshal(childrenYAML[name], &c); err != nil {
 			return SplitCheck{}, fmt.Errorf("parsing %s: %w", name, err)
 		}
 		children = append(children, c)

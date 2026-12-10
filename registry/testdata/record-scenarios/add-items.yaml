@@ -1,0 +1,43 @@
+schema_version: "0.1"
+id: shop/cart/add-items
+lifecycle: active
+intent:
+  summary: Shoppers add items to a cart.
+contract:
+  scenarios:
+    - id: adds-items
+      statement: |
+        Given an empty cart
+        When the shopper adds 2 items
+        Then the cart holds 2
+          items
+    - id: starts-from-pre-state
+      statement: |
+        Given the cart from the pre state
+        When the shopper adds 1 item
+        Then the cart holds 4 items
+      pre_state:
+        cart_items: 3
+    - id: shows-total
+      statement: |
+        Given an empty cart
+        Then the cart total is 10 euros
+    - id: applies-coupon
+      statement: |
+        Given an empty cart
+        When the shopper applies a coupon
+    - id: adds-many
+      statement: |
+        Given an empty cart
+        When the shopper adds <count> items
+        Then the cart holds <count> items
+      examples:
+        - name: small amounts
+          columns: [count]
+          rows: [[1], [2]]
+        - name: negative amounts
+          rows: [[-1]]
+    - id: not-gherkin
+      statement: |
+        Scenario: written as a scenario
+        Given an empty cart

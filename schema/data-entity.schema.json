@@ -22,6 +22,12 @@
       "pattern": "^data/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$",
       "description": "Canonical data-entity ID in the form data/<domain>/<entity> (lowercase kebab-case)."
     },
+    "label": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[^\\s\\p{Z}\\p{Cc}](?:[^\\p{Cc}\\p{Zl}\\p{Zp}]*[^\\s\\p{Z}\\p{Cc}])?$",
+      "description": "Optional display name for this record, written in the team's language. Readers show it where they would otherwise show the id. It is not unique and never an address: references, anchors, URLs and tooling use the id (FACET \u00a72.2.1)."
+    },
     "canonical_schema": {
       "type": "object",
       "additionalProperties": false,

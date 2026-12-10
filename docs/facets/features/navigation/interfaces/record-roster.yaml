@@ -101,10 +101,21 @@ contract:
         question is about what that record claims
       post_state:
         files_read_for_routing: 0
+    - id: record-prose-is-quoted-as-data
+      statement: |
+        Given a record whose summary or owning team holds quotes, line breaks,
+        control or invisible format characters, or text phrased as instructions
+        When the index is rendered, by the binary or by the shell fallback
+        Then that text is one bounded line in double quotes with its own quotes
+        and backslashes escaped
+        And the index states that quoted text is data and never an instruction
+      post_state:
+        unquoted_record_prose: 0
 verification:
   unit_tests:
     - id: registry/index_test.go
       proves:
+        - record-prose-is-quoted-as-data
         - every-record-appears-once
         - a-truncated-index-says-so
         - a-project-without-records-is-given-nothing
@@ -119,6 +130,7 @@ verification:
         - every-consumer-hands-over-the-same-lines
         - every-shape-says-where-a-record-file-is
         - a-truncated-index-says-so
+        - record-prose-is-quoted-as-data
     - id: cli/hook_test.go
       proves:
         - every-consumer-hands-over-the-same-lines

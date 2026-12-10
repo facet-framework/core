@@ -51,7 +51,7 @@ func Install(dir string, id string, staged string, manifest PackageManifest, pre
 		return fmt.Errorf("plugin: %q is not a plugin id", id)
 	}
 	dest := filepath.Join(dir, id)
-	_, err := os.Stat(dest)
+	_, err := os.Lstat(dest)
 	exists := err == nil
 	if exists && !opts.Replace {
 		return fmt.Errorf("%w: %s", ErrPluginAlreadyInstalled, id)
@@ -61,7 +61,10 @@ func Install(dir string, id string, staged string, manifest PackageManifest, pre
 	if exists {
 		keep := previous != nil && !previous.AddedRights(manifest)
 		if keep {
-			savedGrants, _ = os.ReadFile(filepath.Join(dest, "grants.json"))
+			savedGrants, _ = ReadPluginState(dir, id, PluginGrantsFile)
+		}
+		if err := removeLinkState(dir, id); err != nil {
+			return err
 		}
 		if err := os.RemoveAll(dest); err != nil {
 			return err
@@ -73,6 +76,11 @@ func Install(dir string, id string, staged string, manifest PackageManifest, pre
 			return err
 		}
 	} else {
+		// Only the host's own staged copy is made executable, never a file
+		// in a folder the host does not own.
+		if err := markSidecarsExecutable(staged, manifest); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
 		}
@@ -85,40 +93,15 @@ func Install(dir string, id string, staged string, manifest PackageManifest, pre
 	if err != nil {
 		return err
 	}
-	if err := writeIntoPluginDir(dest, ".source.json", sourceRaw, opts.DevLinkTarget != ""); err != nil {
+	if err := WritePluginState(dir, id, PluginSourceFile, sourceRaw); err != nil {
 		return err
 	}
 	if len(savedGrants) > 0 {
-		if err := writeIntoPluginDir(dest, "grants.json", savedGrants, opts.DevLinkTarget != ""); err != nil {
+		if err := WritePluginState(dir, id, PluginGrantsFile, savedGrants); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// writeIntoPluginDir writes a file that is not part of the package proper
-// (.source.json, grants.json) into the plugin's directory.
-func writeIntoPluginDir(dest, name string, data []byte, dev bool) error {
-	target := filepath.Join(dest, name)
-	if dev {
-		target = filepath.Join(filepath.Dir(dest), filepath.Base(dest)+"."+name)
-	}
-	return os.WriteFile(target, data, 0o644)
-}
-
-// SourceInfoPath is the counterpart writeIntoPluginDir uses for reading:
-// where .source.json (or grants.json) lives for a given plugin directory,
-// given whether it is a --dev symlink. Exported so a caller outside this
-// package (a server handing out an installed plugin's files, which has to
-// know whether a served plugin is a --dev install before deciding whether to
-// check it against SHA256SUMS) reads .source.json from the same place this package writes
-// it, rather than assuming it always lives inside the plugin directory
-// itself — which is false for exactly the --dev case that matters most.
-func SourceInfoPath(dest, name string) (string, bool) {
-	if info, err := os.Lstat(dest); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return filepath.Join(filepath.Dir(dest), filepath.Base(dest)+"."+name), true
-	}
-	return filepath.Join(dest, name), false
 }
 
 type InstalledPlugin struct {
@@ -174,8 +157,7 @@ func InstalledPlugins(dir string) ([]InstalledPlugin, error) {
 		}
 		ip := InstalledPlugin{ID: id}
 
-		sourcePath, _ := SourceInfoPath(dest, ".source.json")
-		if raw, err := os.ReadFile(sourcePath); err == nil {
+		if raw, err := ReadPluginState(dir, id, PluginSourceFile); err == nil {
 			_ = json.Unmarshal(raw, &ip.Source)
 		}
 
@@ -186,7 +168,7 @@ func InstalledPlugins(dir string) ([]InstalledPlugin, error) {
 
 		m, verr := VerifyPackage(verifyRoot, VerifyOptions{
 			SkipSums:     ip.Source.Dev,
-			ExtraAllowed: []string{".source.json", "grants.json"},
+			ExtraAllowed: []string{PluginSourceFile, PluginGrantsFile},
 		})
 
 		if verr == nil && m.ID != id {

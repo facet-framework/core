@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/facet-framework/core/registry"
 )
 
 type FeatureView struct {
@@ -70,6 +72,9 @@ func featureCatalog(inv Inventory, c Config) []FeatureView {
 			continue
 		}
 		label := c.FeatureLabels[r.ID]
+		if label.Title == "" {
+			label.Title = (facet.Record{Fields: r.Fields}).Label()
+		}
 		if label.Title == "" {
 			label.Title = humanTitle(r.ID)
 		}

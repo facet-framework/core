@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goccy/go-yaml"
+	"github.com/facet-framework/core/internal/yamlguard"
 )
 
 // VariantMapName is the deployment's variant declaration inside the records dir.
@@ -95,7 +95,7 @@ func LoadVariantMap(path string) (*VariantMap, error) {
 // parseVariantMap decodes variant-map content already in memory.
 func parseVariantMap(data []byte) (*VariantMap, error) {
 	var m VariantMap
-	if err := yaml.Unmarshal(data, &m); err != nil {
+	if err := yamlguard.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
 	return &m, nil

@@ -100,7 +100,12 @@ if [ -z "$main_ok" ]; then
   die "main can change without a reviewed pull request: ${main_reasons#; }; require a pull request with at least one approving review on main that administrators cannot bypass (branch protection or a branch ruleset)"
 fi
 
-# --- v* tags: allow creation, restrict changes ----------------------------
+# --- v* tags: creation by the release workflow only, changes by no one ------
+# A bypass actor of the ruleset that restricts updates could move a tag
+# between the release's checks and its publication, so that ruleset must have
+# no bypass actor at all. Creating a tag needs no bypass of it. A ruleset that
+# restricts creation may let GitHub Actions through, and nothing else.
+GHA_ACTOR='.actor_type == "Integration" and .actor_id == 15368 and .bypass_mode == "always"'
 tag_ok=
 tag_unreadable=
 tag_reasons=
@@ -118,17 +123,24 @@ if tagsets=$(gh api "repos/$REPO/rulesets?targets=tag&includes_parents=true&per_
         and ([.conditions.ref_name.include[]?] | any(. == "refs/tags/v*" or . == "~ALL"))
         and ((.conditions.ref_name.exclude // []) | length) == 0' >/dev/null 2>&1; then
       tag_reasons="$tag_reasons; tag ruleset '$name' does not cover all refs/tags/v*"
-    elif ! printf '%s' "$ruleset" | jq -e '(.bypass_actors | type) == "array"' >/dev/null 2>&1; then
+      continue
+    fi
+    if ! printf '%s' "$ruleset" | jq -e '(.bypass_actors | type) == "array"' >/dev/null 2>&1; then
       tag_unreadable="the bypass list of tag ruleset $id ('$name') is not in the answer"
-    elif printf '%s' "$ruleset" | jq -e 'any(.rules[]?; .type == "creation")
-        and (any(.bypass_actors[]; .actor_type == "Integration" and .actor_id == 15368 and .bypass_mode == "always") | not)' >/dev/null 2>&1; then
-      die "tag ruleset '$name' restricts creation of v* tags; allow the release workflow to create them"
-    elif ! printf '%s' "$ruleset" | jq -e '(["update", "deletion", "non_fast_forward"] - [.rules[]? | .type]) == []' >/dev/null 2>&1; then
+      continue
+    fi
+    if printf '%s' "$ruleset" | jq -e 'any(.rules[]?; .type == "creation")' >/dev/null 2>&1; then
+      printf '%s' "$ruleset" | jq -e "any(.bypass_actors[]; $GHA_ACTOR)" >/dev/null 2>&1 ||
+        die "tag ruleset '$name' restricts creation of v* tags; allow the release workflow to create them"
+      printf '%s' "$ruleset" | jq -e "all(.bypass_actors[]; $GHA_ACTOR)" >/dev/null 2>&1 ||
+        die "tag ruleset '$name' lets $(printf '%s' "$ruleset" | jq -c "[.bypass_actors[] | select($GHA_ACTOR | not) | \"\\(.actor_type) \\(.actor_id // \"\")\"]") create tags; only GitHub Actions may bypass a tag creation rule"
+    fi
+    if ! printf '%s' "$ruleset" | jq -e '(["update", "deletion", "non_fast_forward"] - [.rules[]? | .type]) == []' >/dev/null 2>&1; then
       tag_reasons="$tag_reasons; tag ruleset '$name' does not restrict update, deletion and non-fast-forward changes to refs/tags/v*"
-    elif printf '%s' "$ruleset" | jq -e '[.bypass_actors[] | select((.actor_type == "Integration" and .actor_id == 15368) or .actor_type == "DeployKey" | not)] | length == 0' >/dev/null 2>&1; then
+    elif printf '%s' "$ruleset" | jq -e '(.bypass_actors | length) == 0' >/dev/null 2>&1; then
       tag_ok=1
     else
-      tag_reasons="$tag_reasons; tag ruleset '$name' lets $(printf '%s' "$ruleset" | jq -c '[.bypass_actors[] | select((.actor_type == "Integration" and .actor_id == 15368) or .actor_type == "DeployKey" | not) | "\(.actor_type) \(.actor_id // "")"]') update or delete v* tags"
+      tag_reasons="$tag_reasons; tag ruleset '$name' lets $(printf '%s' "$ruleset" | jq -c '[.bypass_actors[] | "\(.actor_type) \(.actor_id // "")"]') update or delete v* tags"
     fi
   done
 else
@@ -136,7 +148,7 @@ else
 fi
 if [ -z "$tag_ok" ]; then
   [ -z "$tag_unreadable" ] || die "$tag_unreadable; $NO_ADMIN_READ"
-  die "v* tags lack the required protection: ${tag_reasons#; }; require update, deletion and non-fast-forward restrictions with an empty bypass list or only GitHub Actions and deploy keys"
+  die "v* tags lack the required protection: ${tag_reasons#; }; restrict update, deletion and non-fast-forward changes to refs/tags/v* in an active tag ruleset with an empty bypass list (a creation rule that lets GitHub Actions through belongs in a separate ruleset)"
 fi
 
 immutable=$(gh api "repos/$REPO/immutable-releases" 2>&1) || {
@@ -148,4 +160,4 @@ immutable=$(gh api "repos/$REPO/immutable-releases" 2>&1) || {
 printf '%s' "$immutable" | jq -e '.enabled == true' >/dev/null 2>&1 ||
   die "immutable releases are disabled in $REPO; enable them before publishing"
 
-echo "release-environment-check: environment '$ENV_NAME' $REVIEW_TEXT, has no administrator bypass and deploys from the main branch only; main needs a reviewed pull request; v* tags restrict changes; immutable releases are enabled"
+echo "release-environment-check: environment '$ENV_NAME' $REVIEW_TEXT, has no administrator bypass and deploys from the main branch only; main needs a reviewed pull request; v* tags cannot be changed by anyone; immutable releases are enabled"

@@ -21,6 +21,13 @@ type IndexOptions struct {
 // DefaultIndexBytes is the budget one index gets, in bytes.
 const DefaultIndexBytes = 24 * 1024
 
+// IndexSummaryBytes and IndexTeamBytes bound the record text one index line
+// quotes, so no single record can spend the index budget.
+const (
+	IndexSummaryBytes = 220
+	IndexTeamBytes    = 64
+)
+
 // IndexEntry is one record, reduced to what routing needs.
 type IndexEntry struct {
 	Registry  string
@@ -105,6 +112,7 @@ func renderIndex(regs []Registry, entries []IndexEntry, summaries bool, keep int
 			relDir(regs[0]), relDir(regs[0]), entries[0].ID)
 	}
 	b.WriteString("Read the one line that matches the question, then open that record. Only search when nothing here fits.\n")
+	b.WriteString(QuotedDataNotice + "\n")
 
 	current := "\x00"
 	for i := 0; i < keep && i < len(entries); i++ {
@@ -121,11 +129,11 @@ func renderIndex(regs []Registry, entries []IndexEntry, summaries bool, keep int
 		}
 
 		fmt.Fprintf(&b, "- %s [%s]", entry.ID, entry.Lifecycle)
-		if entry.Team != "" {
-			fmt.Fprintf(&b, " (%s)", entry.Team)
+		if team := QuoteProse(entry.Team, IndexTeamBytes); team != "" {
+			fmt.Fprintf(&b, " (team %s)", team)
 		}
-		if summaries && entry.Summary != "" {
-			fmt.Fprintf(&b, " — %s", entry.Summary)
+		if summary := QuoteProse(entry.Summary, IndexSummaryBytes); summaries && summary != "" {
+			fmt.Fprintf(&b, " — %s", summary)
 		}
 		b.WriteString("\n")
 	}

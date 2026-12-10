@@ -45,10 +45,22 @@ type HTTPEmbedder struct {
 	// Batch is how many texts go in one request. Zero means the default.
 	Batch  int
 	Client *http.Client
+	// Notice is a warning for the person running the embedder, set when the
+	// endpoint's origin is not trusted and the request goes without a key.
+	Notice string
 }
 
 // DefaultBatch is how many chunks one request carries.
 const DefaultBatch = 64
+
+// MaxBatch is the most chunks one request may carry. It is the largest batch
+// common hosted providers accept, and it bounds the size of every request.
+const MaxBatch = 2048
+
+// MaxDimensions is the widest vector accepted from configuration or from an
+// index file. It is well above the width of current embedding models and
+// bounds what a vector of one chunk may allocate.
+const MaxDimensions = 16384
 
 // DefaultTimeout bounds one embedding request.
 const DefaultTimeout = 60 * time.Second
@@ -86,9 +98,12 @@ func (e *HTTPEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, 
 	if batch <= 0 {
 		batch = DefaultBatch
 	}
+	if batch > MaxBatch {
+		batch = MaxBatch
+	}
 	client := e.Client
 	if client == nil {
-		client = &http.Client{Timeout: DefaultTimeout}
+		client = &http.Client{Timeout: DefaultTimeout, CheckRedirect: sameOriginRedirects}
 	}
 
 	out := make([][]float32, 0, len(texts))
@@ -193,11 +208,15 @@ type LocalEmbedder struct {
 // visibly not a store built with a neural model.
 func (l *LocalEmbedder) Describe() (string, string) { return "local", "facet-lexical-v1" }
 
-// Embed hashes each text into a vector. It never fails and never blocks.
+// Embed hashes each text into a vector. It never blocks, and fails only for a
+// width beyond MaxDimensions.
 func (l *LocalEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
 	dim := l.Dim
 	if dim <= 0 {
 		dim = LocalDim
+	}
+	if dim > MaxDimensions {
+		return nil, fmt.Errorf("rag: %d dimensions requested, at most %d are supported", dim, MaxDimensions)
 	}
 	out := make([][]float32, len(texts))
 	for i, text := range texts {

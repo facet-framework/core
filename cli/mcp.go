@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/facet-framework/core/internal/safepath"
 	"github.com/facet-framework/core/registry"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -44,7 +45,7 @@ Every feature record is also exposed as a readable resource.` + mcpToolsetHelp()
 }
 
 type findInput struct {
-	Query   string   `json:"query" jsonschema:"words to search for, in any order and case; each is matched in id, intent, scenario ids and statements, example cells, knowledge answers, test ids and anchor paths. Prefix with registry: to search one registry"`
+	Query   string   `json:"query" jsonschema:"words to search for, in any order and case; each is matched in id, record and scenario labels, intent, scenario ids and statements, example cells, knowledge answers, test ids and anchor paths. Prefix with registry: to search one registry"`
 	Mode    string   `json:"mode,omitempty" jsonschema:"lexical (default), by_owner, by_lifecycle, or by_anchor_path"`
 	Limit   int      `json:"limit,omitempty" jsonschema:"maximum results, default 10 for a word search and 25 for a filter mode or an empty query"`
 	Include []string `json:"include,omitempty" jsonschema:"record extension suffixes to add to the main record, for example [\"knowledge\"]; omit for the main record alone. There is no wildcard, and a suffix the project does not declare in .facetrc.yaml is an error"`
@@ -78,6 +79,7 @@ type recordView struct {
 	Path            string             `json:"path"`
 	SchemaVersion   string             `json:"schema_version"`
 	Lifecycle       string             `json:"lifecycle"`
+	Label           string             `json:"label,omitempty"`
 	Summary         string             `json:"summary,omitempty"`
 	Scenarios       []scenarioLine     `json:"scenarios,omitzero"`
 	Verification    []verificationLine `json:"verification,omitzero"`
@@ -151,6 +153,7 @@ func recordTickets(fields map[string]any, trackers []facet.Tracker) []ticketView
 // first line of its statement.
 type scenarioLine struct {
 	ID        string `json:"id"`
+	Label     string `json:"label,omitempty"`
 	Statement string `json:"statement,omitempty"`
 }
 
@@ -257,7 +260,7 @@ func buildMCPServer(set facet.RegistrySet, versions ...string) *mcp.Server {
 	addSourceViewTool(server, set)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "feature_find",
-		Description: "Search the feature registry by words, in any order. Each word is matched in ids, intent, scenario ids and statements, example cells, knowledge answers, test ids and anchor paths; records matching every word rank first, then by where the words matched (id and intent count most). Each result carries up to three hits naming the scenario, knowledge slot, test or path that matched with a snippet, so you know which section to read. Prefer it to rg over the records: one call ranks the whole registry and returns ids instead of YAML lines. Modes by_owner, by_lifecycle and by_anchor_path filter instead. Prefix the query with 'registry:' to search one registry of a monorepo. Searches main records only; include names record extensions (such as knowledge) whose content is searched too.",
+		Description: "Search the feature registry by words, in any order. Each word is matched in ids, record and scenario labels, intent, scenario ids and statements, example cells, knowledge answers, test ids and anchor paths; records matching every word rank first, then by where the words matched (id and intent count most). Each result carries up to three hits naming the scenario, knowledge slot, test or path that matched with a snippet, so you know which section to read. Prefer it to rg over the records: one call ranks the whole registry and returns ids instead of YAML lines. Modes by_owner, by_lifecycle and by_anchor_path filter instead. Prefix the query with 'registry:' to search one registry of a monorepo. Searches main records only; include names record extensions (such as knowledge) whose content is searched too.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in findInput) (*mcp.CallToolResult, findOutput, error) {
 		out, err := featureFind(set, in)
 		return nil, out, err
@@ -265,7 +268,7 @@ func buildMCPServer(set facet.RegistrySet, versions ...string) *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "feature_get",
-		Description: "Retrieve a feature by exact id. By default returns a compact view, a fraction of the file's size: intent summary, each scenario's id with the first line of its statement, the tests with the scenarios they prove, decision records, and the size of every section. Read exact sections with read_facet; pass full: true for the whole parsed record, or facets for named top-level parts of it. Every view shows the main record only; the compact view lists the record's extensions (such as knowledge or media) with their sizes, and include: [\"knowledge\"] adds the named ones. Cheaper than cat on the record. Always returns a list of records: ids are global, so a feature documented independently by two registries of a monorepo returns one entry each, which is how you compare them. Prefix the id with 'registry:' for just one. Unknown ids are an error — use feature_find to discover them.",
+		Description: "Retrieve a feature by exact id. By default returns a compact view, a fraction of the file's size: intent summary, each scenario's id with the first line of its statement, the record's and each scenario's label when set, the tests with the scenarios they prove, decision records, and the size of every section. Read exact sections with read_facet; pass full: true for the whole parsed record, or facets for named top-level parts of it. Every view shows the main record only; the compact view lists the record's extensions (such as knowledge or media) with their sizes, and include: [\"knowledge\"] adds the named ones. Cheaper than cat on the record. Always returns a list of records: ids are global, so a feature documented independently by two registries of a monorepo returns one entry each, which is how you compare them. Prefix the id with 'registry:' for just one. Unknown ids are an error — use feature_find to discover them.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getInput) (*mcp.CallToolResult, getOutput, error) {
 		out, err := featureGet(set, in)
 		return nil, out, err
@@ -283,7 +286,7 @@ func buildMCPServer(set facet.RegistrySet, versions ...string) *mcp.Server {
 		Name:        "anchor_resolve",
 		Description: "Resolve a source file to the feature ids anchored in it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in resolveInput) (*mcp.CallToolResult, resolveOutput, error) {
-		out, err := anchorResolve(set, in)
+		out, err := anchorResolve(ctx, set, in)
 		return nil, out, err
 	})
 
@@ -353,7 +356,7 @@ func addRegistryResources(server *mcp.Server, set facet.RegistrySet, reg facet.R
 			Description: headline,
 			MIMEType:    "application/yaml",
 		}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-			data, err := readFileString(path)
+			data, err := readRecordString(reg, path)
 			if err != nil {
 				return nil, err
 			}
@@ -498,6 +501,9 @@ func ownerOf(rec facet.Record) string {
 func featureGet(set facet.RegistrySet, in getInput) (getOutput, error) {
 	// §6.3: exact matching only. A near-miss is an error with a pointer to
 	// feature_find, never a guess at what the caller meant.
+	if !facet.ValidFeatureID(in.ID) {
+		return getOutput{}, errNotFeatureID(in.ID)
+	}
 	owners := set.Owners(in.ID)
 	_, id := facet.SplitID(in.ID)
 	if len(owners) == 0 {
@@ -576,6 +582,7 @@ func featureGet(set facet.RegistrySet, in getInput) (getOutput, error) {
 // out and keeps everything the parsed record already answers.
 func fillCompactView(view *recordView, rec facet.Record) {
 	view.Summary = strings.TrimSpace(rec.Intent())
+	view.Label = rec.Label()
 	view.Scenarios = []scenarioLine{}
 	if contract, ok := rec.Fields["contract"].(map[string]any); ok {
 		scenarios, _ := contract["scenarios"].([]any)
@@ -585,8 +592,9 @@ func fillCompactView(view *recordView, rec facet.Record) {
 				continue
 			}
 			id, _ := sc["id"].(string)
+			label, _ := sc["label"].(string)
 			statement, _ := sc["statement"].(string)
-			view.Scenarios = append(view.Scenarios, scenarioLine{ID: id, Statement: firstLine(statement)})
+			view.Scenarios = append(view.Scenarios, scenarioLine{ID: id, Label: label, Statement: firstLine(statement)})
 		}
 	}
 	view.Verification = []verificationLine{}
@@ -649,7 +657,7 @@ func addExtensionSections(view *recordView, reg facet.Registry, rec facet.Record
 		if !ok {
 			continue
 		}
-		raw, err := readFileString(ext.Path)
+		raw, err := readRecordString(reg, ext.Path)
 		if err != nil {
 			continue
 		}
@@ -663,6 +671,9 @@ func addExtensionSections(view *recordView, reg facet.Registry, rec facet.Record
 }
 
 func readFacet(set facet.RegistrySet, in readFacetInput) (readFacetOutput, error) {
+	if !facet.ValidFeatureID(in.ID) {
+		return readFacetOutput{}, errNotFeatureID(in.ID)
+	}
 	owners := set.Owners(in.ID)
 	_, id := facet.SplitID(in.ID)
 	if len(owners) == 0 {
@@ -680,7 +691,7 @@ func readFacet(set facet.RegistrySet, in readFacetInput) (readFacetOutput, error
 		return readFacetOutput{}, err
 	}
 	path := reg.PathForID(id)
-	raw, err := readFileString(path)
+	raw, err := readRecordString(reg, path)
 	if err != nil {
 		return readFacetOutput{}, err
 	}
@@ -698,7 +709,7 @@ func readFacet(set facet.RegistrySet, in readFacetInput) (readFacetOutput, error
 	var exts []extFile
 	for _, suffix := range in.Include {
 		extPath := facet.ExtensionPath(path, suffix)
-		extRaw, err := readFileString(extPath)
+		extRaw, err := readRecordString(reg, extPath)
 		if err != nil {
 			continue
 		}
@@ -750,12 +761,8 @@ func readFacet(set facet.RegistrySet, in readFacetInput) (readFacetOutput, error
 	return out, nil
 }
 
-func anchorResolve(set facet.RegistrySet, in resolveInput) (resolveOutput, error) {
+func anchorResolve(ctx context.Context, set facet.RegistrySet, in resolveInput) (resolveOutput, error) {
 	root := set.Primary().Root
-	path := in.Path
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
-	}
 	var anchors []facet.Anchor
 	var err error
 	if view := set.Primary().SourceView; view != nil {
@@ -775,7 +782,7 @@ func anchorResolve(set facet.RegistrySet, in resolveInput) (resolveOutput, error
 			return resolveOutput{}, err
 		}
 	} else {
-		anchors, err = facet.ScanFile(path)
+		anchors, err = facet.ScanFileBeneath(ctx, root, in.Path)
 	}
 	if err != nil {
 		return resolveOutput{}, fmt.Errorf("cannot read %s: %w", in.Path, err)
@@ -803,6 +810,9 @@ func anchorResolve(set facet.RegistrySet, in resolveInput) (resolveOutput, error
 }
 
 func anchorList(set facet.RegistrySet, in anchorListInput) (anchorListOutput, error) {
+	if !facet.ValidFeatureID(in.ID) {
+		return anchorListOutput{}, errNotFeatureID(in.ID)
+	}
 	owners := set.Owners(in.ID)
 	_, id := facet.SplitID(in.ID)
 	if len(owners) == 0 {
@@ -878,12 +888,29 @@ func firstLine(s string) string {
 	return s
 }
 
+// readFileString reads a record file the registry already loaded: a regular
+// file of at most facet.MaxRecordBytes.
 func readFileString(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := safepath.ReadRegular(path, facet.MaxRecordBytes)
 	if err != nil {
 		return "", err
 	}
 	return string(data), nil
+}
+
+// readRecordString reads a record or extension file of reg the way the
+// registry reads it, confined to its records directory.
+func readRecordString(reg facet.Registry, path string) (string, error) {
+	data, err := reg.ReadRecordFile(path)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// errNotFeatureID answers a tool call whose id is not a feature id at all.
+func errNotFeatureID(id string) error {
+	return fmt.Errorf("%q is not a feature id: ids are domain/capability/feature in lowercase kebab-case, optionally prefixed with registry: — use feature_find to discover them", id)
 }
 
 func mcpAnchorPath(reg facet.Registry, a facet.Anchor) string {

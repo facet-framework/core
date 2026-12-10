@@ -24,7 +24,8 @@ knowledge:
     answer: |
       A release section still marked unreleased, a release branch whose
       changelog has no entry, an environment not yet set up with reviewers,
-      administrator bypass off and a main-only branch policy, or a NOTICE
+      administrator bypass off and a main-only branch policy, a tag ruleset
+      whose update restriction has a bypass actor, or a NOTICE
       naming notices the tree does not ship: the release stops before
       anything is tagged. Moving FACET_GO_VERSION without a new third-party
       inventory collected with that Go stops licenses and every packaging run.

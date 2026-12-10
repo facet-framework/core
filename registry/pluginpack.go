@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,9 +25,14 @@ func Pack(dir, outPath string) (PackageManifest, error) {
 		return PackageManifest{}, err
 	}
 
-	sums, err := measureSums(dir, manifest, extra)
+	files, err := readPackFiles(dir, manifest, extra)
 	if err != nil {
 		return PackageManifest{}, err
+	}
+	sums := make(map[string]string, len(files))
+	for name, f := range files {
+		sum := sha256.Sum256(f.content)
+		sums[name] = hex.EncodeToString(sum[:])
 	}
 
 	if manifest.Sidecar != nil {
@@ -66,11 +72,10 @@ func Pack(dir, outPath string) (PackageManifest, error) {
 		if name == "plugin.json" {
 			continue // written above, with the measured sidecar sums
 		}
-		content, mode, err := readPackedFile(dir, name)
-		if err != nil {
-			return PackageManifest{}, err
-		}
-		if err := writeZipEntry(zw, name, content, mode); err != nil {
+		// The bytes that were hashed above, not a second read: what
+		// SHA256SUMS names is exactly what the archive carries.
+		f := files[name]
+		if err := writeZipEntry(zw, name, f.content, f.mode); err != nil {
 			return PackageManifest{}, err
 		}
 	}
@@ -161,34 +166,88 @@ func sumsForSidecar(sums map[string]string, bin string) map[string]string {
 	return out
 }
 
-func measureSums(dir string, m PackageManifest, extra []string) (map[string]string, error) {
+// packFile is one file read for packing: its bytes, hashed and archived from
+// the same read, and its mode.
+type packFile struct {
+	content []byte
+	mode    os.FileMode
+}
+
+// readPackFiles reads every allowed file under dir once, through a handle
+// anchored at dir. A symlink or other non-regular entry is refused, and the
+// anchored open cannot leave dir even if an entry is swapped for a link after
+// the walk, so nothing outside the plugin folder reaches the archive.
+func readPackFiles(dir string, m PackageManifest, extra []string) (map[string]packFile, error) {
 	allow := allowedNames(m)
 	for _, name := range extra {
 		allow[name] = true
 	}
-	sums := map[string]string{}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	files := map[string]packFile{}
+	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			return nil
 		}
-		rel := filepath.ToSlash(mustRel(dir, p))
 		if rel == "SHA256SUMS" {
 			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%w: %s", ErrPluginEntryNotRegular, rel)
 		}
 		if !nameAllowed(rel, allow) {
 			return fmt.Errorf("%w: %s", ErrPluginEntryOutsideAllowList, rel)
 		}
-		sum, err := fileSHA256(p)
+		f, err := readAnchoredRegular(root, rel)
 		if err != nil {
 			return err
 		}
-		sums[rel] = sum
+		files[rel] = f
 		return nil
 	})
-	return sums, err
+	return files, err
+}
+
+// readAnchoredRegular reads rel under root only if it is a regular file both
+// before and after it is opened.
+func readAnchoredRegular(root *os.Root, rel string) (packFile, error) {
+	name := filepath.FromSlash(rel)
+	before, err := root.Lstat(name)
+	if err != nil {
+		return packFile{}, err
+	}
+	if !before.Mode().IsRegular() {
+		return packFile{}, fmt.Errorf("%w: %s", ErrPluginEntryNotRegular, rel)
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return packFile{}, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return packFile{}, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
+		return packFile{}, fmt.Errorf("%w: %s changed while it was read", ErrPluginEntryNotRegular, rel)
+	}
+	if opened.Size() > pluginPkgMaxFileBytes {
+		return packFile{}, fmt.Errorf("plugin: %s exceeds %d bytes", rel, pluginPkgMaxFileBytes)
+	}
+	content, err := io.ReadAll(io.LimitReader(file, pluginPkgMaxFileBytes+1))
+	if err != nil {
+		return packFile{}, err
+	}
+	if int64(len(content)) > pluginPkgMaxFileBytes {
+		return packFile{}, fmt.Errorf("plugin: %s exceeds %d bytes", rel, pluginPkgMaxFileBytes)
+	}
+	return packFile{content: content, mode: opened.Mode()}, nil
 }
 
 func sumsFileBody(sums map[string]string) string {
@@ -202,19 +261,6 @@ func sumsFileBody(sums map[string]string) string {
 		fmt.Fprintf(&b, "%s  %s\n", sums[name], name)
 	}
 	return b.String()
-}
-
-func readPackedFile(dir, rel string) ([]byte, os.FileMode, error) {
-	p := filepath.Join(dir, filepath.FromSlash(rel))
-	content, err := os.ReadFile(p)
-	if err != nil {
-		return nil, 0, err
-	}
-	info, err := os.Stat(p)
-	if err != nil {
-		return nil, 0, err
-	}
-	return content, info.Mode(), nil
 }
 
 func writeZipEntry(zw *zip.Writer, name string, content []byte, mode os.FileMode) error {

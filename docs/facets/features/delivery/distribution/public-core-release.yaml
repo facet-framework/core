@@ -42,6 +42,12 @@ contract:
         When release-publish.sh checks or creates a tag and a release
         Then it accepts v<version> for Core only and refuses the development tag namespace
         And an rc is created as a pre-release under v<version>
+    - id: the-release-follows-the-tag-to-the-built-commit
+      statement: |
+        Given a tag that pointed at the built commit when the plan checked it
+        When release-publish.sh creates, publishes and finishes the release
+        Then it asks origin for the tag again before creating the release, before publishing it and after publishing it
+        And a tag that names another commit stops the run, before creation leaving no release and before publication leaving a draft
     - id: ci-green-requires-every-job
       statement: |
         Given ci.yml
@@ -100,8 +106,8 @@ contract:
         Given the same environment check in the plan
         When it reads the rules of main, the branch protection of main and the repository's tag rulesets through the GitHub API
         Then it goes on only if main needs a pull request with at least one approving review that administrators cannot bypass, either as an active branch ruleset with an empty bypass list or as branch protection with enforce_admins and no bypass allowances
-        And an active tag ruleset must cover refs/tags/v* without exclusions, restrict updates, deletions and non-fast-forward changes, and allow the job to create tags
-        And the tag bypass list must be empty or limited to GitHub Actions and deploy keys
+        And an active tag ruleset must cover refs/tags/v* without exclusions and restrict updates, deletions and non-fast-forward changes with an empty bypass list
+        And a tag ruleset that restricts creation must let GitHub Actions through and no other actor, so a creation rule lives in a ruleset of its own
         And an unreadable bypass list or branch protection prevents publication and identifies the required permission
     - id: immutable-releases-must-be-enabled
       statement: |
@@ -127,6 +133,9 @@ verification:
     - id: scripts/release-version.test.sh
       proves:
         - the-tree-names-one-release-version
+    - id: scripts/release-publish.test.sh
+      proves:
+        - the-release-follows-the-tag-to-the-built-commit
     - id: scripts/public-core-workflows.test.sh
       proves:
         - ci-green-requires-every-job

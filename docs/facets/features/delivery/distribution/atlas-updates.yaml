@@ -60,7 +60,8 @@ contract:
         Given a legacy Atlas release without a signature asset
         When a release maintainer regenerates the pin with --unsigned
         Then the script writes the manifest's Core version and the checksums and sizes of attested release archives
-        And an invalid attestation prevents the pin from changing
+        And an archive counts as attested only when the Atlas release.yml workflow attested it on a GitHub-hosted runner from main at the commit the release tag names
+        And an invalid attestation, one from another workflow or commit, or a tag that names no commit prevents the pin from changing
 verification:
   unit_tests:
     - id: "internal/atlaslauncher/update_test.go::TestAtlasBackgroundCheckNotifiesAndCaches"

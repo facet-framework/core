@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goccy/go-yaml"
 )
 
 const extensionsConfig = `schema_version: "0.1"
@@ -508,4 +510,45 @@ func TestMovingBackRefusesAFlowStyleScenarioByName(t *testing.T) {
 		t.Errorf("a flow-style scenario exists and must not be reported as missing: %v", err)
 	}
 	assertUnchanged(t, dir, before)
+}
+
+func TestExtensionConfigDecodeKeepsValidEntriesAndCollectsTheRest(t *testing.T) {
+	data := []byte("extensions:\n  media: media\n  knowledge: [knowledge]\n  nums: [1]\n  ok: [ok, contract.scenarios.x]\n")
+	var cfg struct {
+		Extensions ExtensionConfig `yaml:"extensions"`
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("a malformed entry must not fail decoding: %v", err)
+	}
+	if got := cfg.Extensions.Suffixes(); strings.Join(got, ",") != "knowledge,ok" {
+		t.Fatalf("valid entries = %v", got)
+	}
+	problems := extensionProblems(data)[""]
+	if len(problems) != 2 {
+		t.Fatalf("problems = %v", problems)
+	}
+	for i, name := range []string{`"media"`, `"nums"`} {
+		if !strings.Contains(problems[i], name) {
+			t.Errorf("problem %d = %q, want it to name %s", i, problems[i], name)
+		}
+	}
+}
+
+func TestExtensionConfigDecodeToleratesANonMappingSection(t *testing.T) {
+	var cfg struct {
+		Extensions ExtensionConfig `yaml:"extensions"`
+	}
+	if err := yaml.Unmarshal([]byte("extensions: [a, b]\n"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Extensions) != 0 || len(extensionProblems([]byte("extensions: [a, b]\n"))[""]) != 1 {
+		t.Fatalf("cfg = %v", cfg.Extensions)
+	}
+}
+
+func TestRegistryOwnMalformedExtensionsAreReportedForThatRegistryOnly(t *testing.T) {
+	problems := extensionProblems([]byte("extensions:\n  a: [x]\nregistries:\n  one:\n    extensions:\n      m: m\n  two: {}\n"))
+	if len(problems[""]) != 0 || len(problems["one"]) != 1 || len(problems["two"]) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
 }

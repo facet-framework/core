@@ -20,6 +20,9 @@ type Input struct {
 	Path     string   `json:"path,omitempty"`
 	Start    int      `json:"start,omitempty"`
 	End      int      `json:"end,omitempty"`
+	// budget is the response ceiling of the transport serving the read;
+	// zero is the REST ceiling.
+	budget int
 }
 type Summary struct {
 	ID          string `json:"id"`
@@ -137,8 +140,18 @@ func (r *Reader) find(in Input) (RecordList, error) {
 	if offset > len(matches) {
 		return RecordList{}, problem(400, "invalid_cursor")
 	}
+	// A page ends early when the next summary would not fit the response
+	// ceiling; its cursor continues from there.
+	room := newBudget(in.budget)
 	end := min(offset+in.Limit, len(matches))
-	for _, rec := range matches[offset:end] {
+	for i, rec := range matches[offset:end] {
+		if !room.take(summarySize(rec)) {
+			if i == 0 {
+				return RecordList{}, tooLarge()
+			}
+			end = offset + i
+			break
+		}
 		out.Records = append(out.Records, Summary{rec.ID, rec.Registry, rec.Category, rec.summary, qualified(rec)})
 	}
 	if end < len(matches) {
@@ -166,6 +179,7 @@ func (r *Reader) sections(in Input) (Sections, error) {
 	if len(in.Sections) > 16 {
 		return Sections{}, problem(422, "invalid_selection")
 	}
+	room := newBudget(in.budget)
 	seen := map[string]bool{}
 	for _, name := range in.Sections {
 		if len(name) > 128 || seen[name] {
@@ -182,6 +196,9 @@ func (r *Reader) sections(in Input) (Sections, error) {
 		if selected == nil {
 			return Sections{}, problem(422, "unknown_section")
 		}
+		if !room.take(fieldSize("name", name) + selected.size + 64) {
+			return Sections{}, tooLarge()
+		}
 		content := rec.YAML[selected.Start:selected.End]
 		out.Sections = append(out.Sections, Section{Name: name, Bytes: selected.End - selected.Start, Lines: selected.Lines, Text: &content})
 	}
@@ -193,8 +210,12 @@ func (r *Reader) anchors(in Input) (Anchors, error) {
 		return Anchors{}, err
 	}
 	out := Anchors{Category: rec.Category, Snapshot: r.corpus.Snapshot, Anchors: []Anchor{}}
+	room := newBudget(in.budget)
 	for _, a := range r.corpus.anchors {
 		if a.ID == rec.ID && a.Registry == rec.Registry {
+			if !room.take(fieldSize("id", a.ID) + fieldSize("registry", a.Registry) + fieldSize("path", a.Path) + fieldSize("role", a.Role) + 32) {
+				return Anchors{}, tooLarge()
+			}
 			out.Anchors = append(out.Anchors, Anchor{a.ID, a.Registry, a.Path, a.Line, a.Role})
 		}
 	}
@@ -234,4 +255,23 @@ func (r *Reader) source(in Input) (Source, error) {
 		return Source{}, problem(422, "response_too_large")
 	}
 	return Source{r.corpus.Snapshot, in.Path, in.Start, in.End, result}, nil
+}
+
+// record returns one complete record, or refuses it when its encoded size
+// exceeds the response ceiling.
+func (r *Reader) record(in Input) (Record, error) {
+	rec, err := r.corpus.record(in.ID, in.Kind)
+	if err != nil {
+		return Record{}, err
+	}
+	if !newBudget(in.budget).take(rec.size) {
+		return Record{}, tooLarge()
+	}
+	return rec, nil
+}
+
+// summarySize is the encoded size of one record's entry in a record list.
+func summarySize(rec Record) int {
+	q := qualified(rec)
+	return fieldSize("id", rec.ID) + fieldSize("registry", rec.Registry) + fieldSize("category", rec.Category) + len("summary") + 4 + rec.summarySize + fieldSize("qualified_id", q) + 2
 }

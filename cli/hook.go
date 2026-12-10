@@ -120,13 +120,13 @@ func newHookCmd() *cobra.Command {
 			}
 			switch args[0] {
 			case "session-start":
-				refreshHookSpecCache(cmd.Context(), ctx.root)
+				unapproved := unapprovedSpecNotice(refreshHookSpecCache(cmd.Context(), ctx.root))
 				clearNotices(in.SessionID, "read-context:")
 				if in.Source == "compact" {
 					hookCompactSessionStart(ctx, in.SessionID)
 				} else {
 					recordProductSession(ctx, in.SessionID, "session_start")
-					hookSessionStart(ctx)
+					hookSessionStart(ctx, unapproved)
 				}
 			case "session-end":
 				// SessionEnd closes the session; Stop ends only the current turn.
@@ -433,7 +433,7 @@ const recordGuide = `Adjusting an existing record (the common case):
 // rules apply, replacing the CLAUDE.md boilerplate a consumer would maintain.
 // @facet: authoring/session/registry-context
 // @facet-role: primary
-func hookSessionStart(ctx hookContext) {
+func hookSessionStart(ctx hookContext, notes ...string) {
 	expireNotices(30 * 24 * time.Hour)
 	var b strings.Builder
 	var total int
@@ -497,6 +497,11 @@ Working rules:
 	appendIndex(&b, ctx)
 
 	b.WriteString(glossaryContext.String())
+	for _, note := range notes {
+		if note != "" {
+			b.WriteString("\n\n" + note)
+		}
+	}
 	ctx.emit("SessionStart", b.String())
 }
 
@@ -512,9 +517,9 @@ func appendSessionGlossary(b *strings.Builder, reg facet.Registry, features []fa
 	if len(terms) == 0 {
 		return
 	}
-	fmt.Fprintf(b, "\n\nProject glossary (%s). Read this file or use glossary_list and glossary_get for the full definitions.\n", reg.Rel(reg.GlossaryPath()))
+	fmt.Fprintf(b, "\n\nProject glossary (%s). Read this file or use glossary_list and glossary_get for the full definitions. %s\n", reg.Rel(reg.GlossaryPath()), facet.QuotedDataNotice)
 	for _, entry := range terms {
-		fmt.Fprintf(b, "- %s: %s\n", entry.Term, strings.Join(strings.Fields(entry.Definition), " "))
+		fmt.Fprintf(b, "- %s: %s\n", facet.QuoteProse(entry.Term, 120), facet.QuoteProse(entry.Definition, 600))
 	}
 }
 
@@ -564,7 +569,7 @@ func summariseRegistry(ctx hookContext, reg facet.Registry, features []facet.Rec
 	name := "Registry"
 	if ctx.multi() && reg.Name != "" {
 		name = "Registry " + reg.Name
-		if desc := registryDescription(ctx.root, reg.Name); desc != "" {
+		if desc := facet.QuoteProse(registryDescription(ctx.root, reg.Name), 200); desc != "" {
 			name += " (" + desc + ")"
 		}
 	}
@@ -1114,8 +1119,13 @@ func hookAnchorContext(ctx hookContext, in hookInput, path string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s implements FACET feature(s): %s.\n", reg.Rel(path), strings.Join(known, ", "))
 	sort.Slice(resolved, func(i, j int) bool { return resolved[i].Qualified() < resolved[j].Qualified() })
+	framed := false
 	for _, a := range resolved {
 		if digest := recordDigest(claiming, a); digest != "" {
+			if !framed {
+				b.WriteString(facet.QuotedDataNotice + "\n")
+				framed = true
+			}
 			b.WriteString("\n" + digest)
 		}
 	}
@@ -1166,13 +1176,13 @@ func recordDigest(claiming []facet.Registry, a facet.Anchor) string {
 		if !isFileOnDisk(path) {
 			continue
 		}
-		rec, err := facet.LoadRecord(path, "features")
+		rec, err := reg.LoadMainRecord(path, "features")
 		if err != nil {
 			return ""
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s\n", a.Qualified())
-		if intent := condense(rec.Intent(), 280); intent != "" {
+		if intent := facet.QuoteProse(condense(rec.Intent(), 280), 300); intent != "" {
 			fmt.Fprintf(&b, "  promises: %s\n", intent)
 		}
 		if scenarios := rec.ContractScenarios(); len(scenarios) > 0 {
@@ -1600,7 +1610,7 @@ func isPlanned(ctx hookContext, a facet.Anchor, claiming []facet.Registry) bool 
 		if !isFileOnDisk(path) {
 			continue
 		}
-		rec, err := facet.LoadRecord(path, "features")
+		rec, err := reg.LoadMainRecord(path, "features")
 		if err != nil {
 			// Unreadable is not planned. resolves() already established the
 			// file is there, so this is a broken record, and the lint suite

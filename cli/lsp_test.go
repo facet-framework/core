@@ -5,7 +5,9 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -566,5 +568,22 @@ func TestCompletionInventsNoPrefixesWithoutATaxonomy(t *testing.T) {
 		if strings.HasSuffix(label, "/") {
 			t.Fatalf("want no prefix suggestions without a taxonomy, got %q", label)
 		}
+	}
+}
+
+func TestReadMessageRefusesAnOversizedOrNegativeContentLength(t *testing.T) {
+	for _, c := range []struct{ header, want string }{
+		{fmt.Sprintf("Content-Length: %d\r\n\r\n", maxLSPContentLength+1), "exceeds"},
+		{"Content-Length: 99999999999999999999999\r\n\r\n", "bad Content-Length"},
+		{"Content-Length: -5\r\n\r\n", "without Content-Length"},
+	} {
+		_, err := readMessage(bufio.NewReader(strings.NewReader(c.header)))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("header %q: error %v, want one containing %q", c.header, err, c.want)
+		}
+	}
+	body, err := readMessage(bufio.NewReader(strings.NewReader("Content-Length: 2\r\n\r\n{}")))
+	if err != nil || string(body) != "{}" {
+		t.Fatalf("valid frame: %q %v", body, err)
 	}
 }

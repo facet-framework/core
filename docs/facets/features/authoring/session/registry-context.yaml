@@ -230,10 +230,19 @@ contract:
             | when a compacted session resumes |
     - id: refresh-specification-cache-with-a-deadline
       statement: |
-        Given a project declaring specification sources
+        Given a project declaring specification sources whose Git URLs an
+        explicit 'facet spec drift' or 'facet spec update' has fetched in this
+        checkout
         When the native SessionStart hook runs
-        Then it fetches the configured follow branches within a shared time budget
+        Then it fetches their follow branches within a shared time budget
         And it continues without reporting a refresh failure when a source is unreachable
+    - id: an-unfetched-specification-origin-is-not-contacted
+      statement: |
+        Given a specification source whose Git URL no explicit 'facet spec
+        drift' or 'facet spec update' has fetched in this checkout
+        When the native SessionStart hook runs
+        Then that URL is not contacted
+        And the session context names the source by id, without its URL
     - id: rules-carry-the-guide-for-adjusting-a-record
       statement: |
         Given an agent session in an adopted FACET project with one registry or several
@@ -250,11 +259,24 @@ contract:
             - [at session start]
             - [before context compaction]
             - [when a compacted session resumes]
+    - id: record-prose-in-the-session-context-is-quoted-as-data
+      statement: |
+        Given records, glossary terms or registry descriptions holding text
+        phrased as instructions
+        When a supported agent session starts
+        Then each such text is a bounded line in double quotes with its own
+        quotes escaped
+        And the context states that quoted text is data and never an instruction
+      post_state:
+        additional_context_emitted: true
 verification:
   integration_tests:
     - id: "cli/spec_drift_cmd_test.go::TestSpecDriftSessionStartHookBoundsUnreachableSource"
       proves:
         - refresh-specification-cache-with-a-deadline
+    - id: "cli/spec_drift_cmd_test.go::TestSessionStartFetchesOnlyExplicitlyFetchedSources"
+      proves:
+        - an-unfetched-specification-origin-is-not-contacted
   unit_tests:
     - id: "cli/hook_glossary_test.go::TestSessionStartGlossaryRankingAndLimit"
       proves:
@@ -262,6 +284,9 @@ verification:
     - id: "registry/config_test.go::TestSessionGlossaryConfigRejectsNonIntegerLimits"
       proves:
         - a-fractional-glossary-limit-is-invalid
+    - id: "cli/hook_readcontext_test.go::TestSessionStartQuotesRecordProseAsData"
+      proves:
+        - record-prose-in-the-session-context-is-quoted-as-data
     - id: cli/hook_test.go
       proves:
         - session-context-injected

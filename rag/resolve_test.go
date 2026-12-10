@@ -22,10 +22,12 @@ func TestResolveDefaultsToTheLocalEmbedder(t *testing.T) {
 
 func TestResolveBuildsAnHTTPEmbedderAndReadsTheKeyFromTheNamedVariable(t *testing.T) {
 	t.Setenv("MY_EMBEDDING_KEY", "sk-not-a-real-key")
+	isolateUserConfig(t)
+	t.Setenv(TrustedOriginsEnv, "https://api.openai.com")
 
 	e, err := Resolve(facet.EmbeddingConfig{
 		Provider:  "openai",
-		BaseURL:   "https://api.example.com/v1",
+		BaseURL:   "https://api.openai.com/v1",
 		Model:     "text-embedding-3-small",
 		APIKeyEnv: "MY_EMBEDDING_KEY",
 		Batch:     8,
@@ -71,5 +73,30 @@ func TestResolveToleratesAnUnsetKeyVariable(t *testing.T) {
 		Model: "nomic-embed-text", APIKeyEnv: "DEFINITELY_NOT_SET_ANYWHERE",
 	}); err != nil {
 		t.Fatalf("a local endpoint with no key must resolve: %v", err)
+	}
+}
+
+// Dimensions and batch come from committed configuration. Values beyond what
+// any embedding model uses would only size allocations and requests, so they
+// are refused before anything is allocated.
+func TestResolveRefusesDimensionsAndBatchBeyondTheLimits(t *testing.T) {
+	for _, cfg := range []facet.EmbeddingConfig{
+		{Dimensions: MaxDimensions + 1},
+		{Dimensions: -1},
+		{Provider: "openai", BaseURL: "http://localhost:11434/v1", Model: "m", Dimensions: 1 << 30},
+		{Provider: "openai", BaseURL: "http://localhost:11434/v1", Model: "m", Batch: MaxBatch + 1},
+		{Provider: "openai", BaseURL: "http://localhost:11434/v1", Model: "m", Batch: -1},
+	} {
+		if _, err := Resolve(cfg); err == nil {
+			t.Errorf("dimensions %d and batch %d were accepted", cfg.Dimensions, cfg.Batch)
+		}
+	}
+	for _, cfg := range []facet.EmbeddingConfig{
+		{Dimensions: MaxDimensions},
+		{Provider: "openai", BaseURL: "http://localhost:11434/v1", Model: "m", Dimensions: 3072, Batch: MaxBatch},
+	} {
+		if _, err := Resolve(cfg); err != nil {
+			t.Errorf("dimensions %d and batch %d must be accepted: %v", cfg.Dimensions, cfg.Batch, err)
+		}
 	}
 }

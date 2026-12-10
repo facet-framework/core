@@ -54,12 +54,57 @@ contract:
         Given a request exceeds a documented limit
         When either transport handles it
         Then it returns a structured error rather than an incomplete record
+    - id: oversized-responses-are-refused-before-they-are-built
+      statement: |
+        Given a published record, section, anchor list or search hit whose
+        encoded size exceeds the response ceiling of the transport
+        When a client requests it through REST or MCP
+        Then the request is refused as response_too_large from sizes known
+        at load, before the response is encoded
+        And the ceiling is 1 MiB for a REST body and 344,064 bytes of JSON for
+        an MCP tool result, which carries that JSON twice
+    - id: a-record-page-ends-at-the-response-ceiling
+      statement: |
+        Given record summaries that together exceed the response ceiling
+        When a client lists records
+        Then the page ends before the summary that would exceed it
+        And its cursor continues with that summary
+    - id: one-client-cannot-starve-another
+      statement: |
+        Given one client address (an IPv6 /64 counts as one) sending
+        unauthenticated or failing requests, requests from more distinct
+        addresses than the server tracks, or one principal holding many
+        requests in flight
+        When another client with a valid credential sends a request
+        Then the first is limited by its own address or principal budget
+        And the other is still served
 verification:
   unit_tests:
     - id: internal/remote/corpus_test.go
       proves:
         - partial-record-retrieval
         - published-source-only
+    - id: "internal/remote/budget_test.go::TestOversizedReadsAreRefusedBeforeTheyAreBuilt"
+      proves:
+        - oversized-responses-are-refused-before-they-are-built
+    - id: "internal/remote/budget_test.go::TestARecordPageEndsAtTheResponseCeiling"
+      proves:
+        - a-record-page-ends-at-the-response-ceiling
+    - id: "internal/remote/server_test.go::TestUnauthenticatedFloodDoesNotStarveOtherClients"
+      proves:
+        - one-client-cannot-starve-another
+    - id: "internal/remote/server_test.go::TestFailedAuthenticationsAreBudgetedSeparately"
+      proves:
+        - one-client-cannot-starve-another
+    - id: "internal/remote/server_test.go::TestOnePrincipalCannotTakeEverySlot"
+      proves:
+        - one-client-cannot-starve-another
+    - id: "internal/remote/server_test.go::TestDistinctAddressFloodDoesNotLockOutNewClients"
+      proves:
+        - one-client-cannot-starve-another
+    - id: "internal/remote/server_test.go::TestIPv6AddressesShareTheirSlash64Budget"
+      proves:
+        - one-client-cannot-starve-another
 lineage:
   owner:
     team: facet-framework

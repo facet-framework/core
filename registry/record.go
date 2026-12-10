@@ -3,12 +3,35 @@
 package facet
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 
-	"github.com/goccy/go-yaml"
+	"github.com/facet-framework/core/internal/safepath"
+	"github.com/facet-framework/core/internal/yamlguard"
 )
+
+// Bounds on reading records. A record is a few kilobytes of prose and lists;
+// the limits sit far above any real registry and exist so that a checkout
+// cannot make a routine lint, an editor or an agent tool read without end.
+const (
+	// MaxRecordBytes caps one record or record extension file.
+	MaxRecordBytes = 1 << 20
+	// MaxRecordFiles caps how many record files one category holds.
+	MaxRecordFiles = 100_000
+	// MaxCategoryBytes caps the bytes one category load reads.
+	MaxCategoryBytes = 256 << 20
+)
+
+// ErrRecordFile is a record path that is not a regular file below the records
+// directory: a symbolic link, a FIFO, a device, or a path that leaves it.
+var ErrRecordFile = errors.New("not a record file")
+
+// ErrRecordLimit is a registry above MaxRecordFiles or MaxCategoryBytes.
+var ErrRecordLimit = errors.New("registry exceeds the record limits")
 
 // Record is a loaded FACET record. Fields is the full decoded document, kept
 // alongside the typed fields so schema validation and generic access work
@@ -48,6 +71,13 @@ func (r Record) Intent() string {
 		return ""
 	}
 	s, _ := intent["summary"].(string)
+	return s
+}
+
+// Label returns the record's display name, or "" when it declares none. The
+// label is for readers only; every reference resolves by ID (FACET §2.2.1).
+func (r Record) Label() string {
+	s, _ := r.Fields["label"].(string)
 	return s
 }
 
@@ -199,9 +229,85 @@ func (r Record) Provenances() []Provenance {
 	return out
 }
 
-// LoadRecord reads and decodes a single record.
+// LoadRecord reads and decodes a single record, the main record alone. The
+// file must be a regular file no larger than MaxRecordBytes; the caller
+// decides where it may lie. Readers of a registry use Registry.LoadMainRecord,
+// which also keeps the file inside the repository.
 func LoadRecord(path, category string) (Record, error) {
-	return loadRecordWith(path, category, os.ReadFile)
+	return loadRecordWith(path, category, func(p string) ([]byte, error) {
+		return safepath.ReadRegular(p, MaxRecordBytes)
+	})
+}
+
+// LoadMainRecord reads one record of this registry without its extensions,
+// confined the way ReadRecordFile confines it: a link to another directory of
+// the repository is followed, one out of the repository is refused.
+func (r Registry) LoadMainRecord(path, category string) (Record, error) {
+	return loadRecordWith(path, category, r.ReadRecordFile)
+}
+
+// ReadRecordFile reads a record or extension file of this registry. The path
+// must name a regular file no larger than MaxRecordBytes that resolves inside
+// the repository: a record, or a records directory, that is a symbolic link
+// to another tree is refused. A records directory set through
+// FACET_RECORDS_DIR confines reads to itself instead, wherever it lies.
+func (r Registry) ReadRecordFile(path string) ([]byte, error) {
+	if r.readRoot != nil {
+		data, err := r.ReadFile(path)
+		if err == nil && len(data) > MaxRecordBytes {
+			return nil, &fs.PathError{Op: "read", Path: path, Err: safepath.ErrTooLarge}
+		}
+		return data, err
+	}
+	dir, err := r.recordConfinement()
+	if err != nil {
+		return nil, err
+	}
+	data, err := safepath.ReadFile(dir, path, MaxRecordBytes)
+	switch {
+	case errors.Is(err, safepath.ErrOutside):
+		return nil, fmt.Errorf("%w: %s resolves outside the repository", ErrRecordFile, r.Rel(path))
+	case errors.Is(err, safepath.ErrNotRegular):
+		return nil, fmt.Errorf("%w: %s is not a regular file", ErrRecordFile, r.Rel(path))
+	}
+	return data, err
+}
+
+// HasRecordFile reports whether path is a record file ReadRecordFile would
+// read.
+func (r Registry) HasRecordFile(path string) bool {
+	if r.readRoot != nil {
+		info, err := r.StatReadPath(path)
+		return err == nil && info.Mode().IsRegular()
+	}
+	dir, err := r.recordConfinement()
+	return err == nil && safepath.StatRegular(dir, path)
+}
+
+// recordConfinement is the directory record reads may not leave.
+func (r Registry) recordConfinement() (string, error) {
+	if r.recordsFromEnv || r.Root == "" {
+		return r.RecordsDir, nil
+	}
+	return r.Root, nil
+}
+
+// RecordEntry reports whether a directory entry met while walking a category
+// is a record: a .yaml file, or a symbolic link named like one, whose stem has
+// no extension suffix. A FIFO, device or socket named like a record is an
+// error, not a record. A link is read only if it resolves to a regular file
+// inside the repository (see ReadRecordFile).
+func RecordEntry(path string, d fs.DirEntry) (bool, error) {
+	if d.IsDir() || filepath.Ext(path) != ".yaml" {
+		return false, nil
+	}
+	if _, _, extension := SplitExtensionPath(path); extension {
+		return false, nil
+	}
+	if t := d.Type(); !t.IsRegular() && t&fs.ModeSymlink == 0 {
+		return false, fmt.Errorf("%w: a special file", ErrRecordFile)
+	}
+	return true, nil
 }
 
 func loadRecordWith(path, category string, read func(string) ([]byte, error)) (Record, error) {
@@ -210,7 +316,7 @@ func loadRecordWith(path, category string, read func(string) ([]byte, error)) (R
 		return Record{}, err
 	}
 	decoded := loadRecordDecode{record: Record{Path: path, Category: category}}
-	if err := yaml.Unmarshal(data, &decoded); err != nil {
+	if err := yamlguard.Unmarshal(data, &decoded); err != nil {
 		return Record{}, err
 	}
 	return decoded.record, nil
@@ -230,7 +336,7 @@ func loadYAMLFields(path string) map[string]any {
 // malformed content yields nil, which the schema check then reports.
 func decodeYAMLFields(data []byte) map[string]any {
 	var fields map[string]any
-	if err := yaml.Unmarshal(data, &fields); err != nil {
+	if err := yamlguard.Unmarshal(data, &fields); err != nil {
 		return nil
 	}
 	return fields
@@ -267,10 +373,14 @@ func (r Registry) loadCategory(category string) ([]Record, error) {
 		// A dotted stem is an extension file (<stem>.<suffix>.yaml), never a
 		// record of its own; attachExtensions reads the declared ones and lint
 		// reports the rest.
-		if _, _, extension := SplitExtensionPath(path); extension {
-			return nil
+		record, err := RecordEntry(path, d)
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.Rel(path), err)
 		}
-		if !d.IsDir() && filepath.Ext(path) == ".yaml" {
+		if record {
+			if len(paths) >= MaxRecordFiles {
+				return fmt.Errorf("%w: more than %d records under %s", ErrRecordLimit, MaxRecordFiles, r.Rel(dir))
+			}
 			paths = append(paths, path)
 		}
 		return nil
@@ -281,8 +391,17 @@ func (r Registry) loadCategory(category string) ([]Record, error) {
 	sort.Strings(paths)
 
 	records := make([]Record, 0, len(paths))
+	var total int64
+	read := func(path string) ([]byte, error) {
+		data, err := r.ReadRecordFile(path)
+		total += int64(len(data))
+		if err == nil && total > MaxCategoryBytes {
+			return nil, fmt.Errorf("%w: more than %d bytes of records under %s", ErrRecordLimit, MaxCategoryBytes, r.Rel(dir))
+		}
+		return data, err
+	}
 	for _, p := range paths {
-		rec, err := r.loadRecordFull(p, category, r.ReadFile)
+		rec, err := r.loadRecordFull(p, category, read)
 		if err != nil {
 			return nil, err
 		}

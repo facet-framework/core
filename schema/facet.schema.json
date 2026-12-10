@@ -25,6 +25,12 @@
       "pattern": "^[a-z][a-z0-9-]*/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$",
       "description": "Canonical feature ID in the form domain/capability/feature (3 lowercase kebab-case segments)."
     },
+    "label": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[^\\s\\p{Z}\\p{Cc}](?:[^\\p{Cc}\\p{Zl}\\p{Zp}]*[^\\s\\p{Z}\\p{Cc}])?$",
+      "description": "Optional display name for this record, written in the team's language. Readers show it where they would otherwise show the id. It is not unique and never an address: references, anchors, URLs and tooling use the id (FACET §2.2.1)."
+    },
     "lifecycle": {
       "type": "string",
       "enum": [
@@ -413,6 +419,12 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
           "description": "Stable kebab-case identifier for this scenario, unique within the feature."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[^\\s\\p{Z}\\p{Cc}](?:[^\\p{Cc}\\p{Zl}\\p{Zp}]*[^\\s\\p{Z}\\p{Cc}])?$",
+          "description": "Optional display name for this scenario, written in the team's language. Readers show it where they would otherwise show the scenario id. It is not unique and never an address: proves, test tags, anchors and URLs use the id (FACET §2.2.1)."
         },
         "specified_by": {
           "type": "string",

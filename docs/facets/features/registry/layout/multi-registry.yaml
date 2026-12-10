@@ -118,6 +118,13 @@ contract:
         Given a declared media directory that is empty, absolute, or contains parent traversal
         When FACET loads the configuration
         Then FACET reports a configuration error
+    - id: committed-registry-paths-stay-inside-the-repository
+      statement: |
+        Given a committed records, schema or sources path that is absolute, contains a backslash or a ".." segment, or reaches a directory outside the repository through a symbolic link
+        When FACET loads .facetrc.yaml
+        Then FACET reports a configuration error naming the path
+        And in-repository layouts, including several registries and a records directory linked to another directory of the repository, still load
+        And a records directory set through FACET_RECORDS_DIR may still lie outside the repository
 verification:
   unit_tests:
     - id: registry/record_media_test.go::TestRecordMediaDirectoryConfig
@@ -146,6 +153,15 @@ verification:
         - each-registry-is-checked-separately
         - no-config-changes-nothing
         - a-declaration-the-file-cannot-honour-is-refused-when-it-is-read
+    - id: "registry/confinement_test.go::TestCommittedRegistryPathsMustStayInsideTheRepository"
+      proves:
+        - committed-registry-paths-stay-inside-the-repository
+    - id: "registry/confinement_test.go::TestRepositoryLayoutsInsideTheCheckoutStillLoad"
+      proves:
+        - committed-registry-paths-stay-inside-the-repository
+    - id: "registry/confinement_test.go::TestTheEnvironmentMayStillPointRecordsAtAScratchTree"
+      proves:
+        - committed-registry-paths-stay-inside-the-repository
 lineage:
   owner:
     team: facet-framework

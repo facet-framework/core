@@ -53,6 +53,8 @@ github:owner/repo@tag source verifies against that release's own checksums.txt.
 
 With --dev, a working folder is linked instead of copied. Manifest and file
 checks still apply, but package checksums are not required for the working folder.
+The grant is kept beside the link, never inside the working folder, and the
+folder is not changed: a sidecar built there must already be executable.
 
 Without a terminal, nothing is granted unless --grant names it explicitly.
 --grant may only name a right the manifest itself declares.`,
@@ -195,7 +197,7 @@ func addDevPlugin(cmd *cobra.Command, dir, source string, opts pluginAddOptions)
 func installedManifest(dir, id string, skipSums bool) *facet.PackageManifest {
 	existing, err := facet.VerifyPackage(filepath.Join(dir, id), facet.VerifyOptions{
 		SkipSums:     skipSums,
-		ExtraAllowed: []string{".source.json", "grants.json"},
+		ExtraAllowed: []string{facet.PluginSourceFile, facet.PluginGrantsFile},
 	})
 	if err != nil {
 		return nil
@@ -209,7 +211,7 @@ func keptGrant(dir string, manifest facet.PackageManifest, previous *facet.Packa
 	if !replace || previous == nil || previous.AddedRights(manifest) {
 		return facet.Grant{}
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, manifest.ID, "grants.json"))
+	raw, err := facet.ReadPluginState(dir, manifest.ID, facet.PluginGrantsFile)
 	if err != nil {
 		return facet.Grant{}
 	}
@@ -302,23 +304,19 @@ func decideGrant(cmd *cobra.Command, manifest facet.PackageManifest, kept facet.
 }
 
 // writeGrant persists a non-empty grant next to the plugin's other
-// host-written state. An empty grant leaves no grants.json — not even one a
-// replace kept, because the grant here already carries the kept groups
-// (decideGrant), so empty means the user withdrew the last of them. No
-// grants.json at all is how Install and InstalledPlugins both already
-// recognise "nothing was granted".
+// host-written state, at the place facet.PluginStatePath names: inside an
+// installed copy, beside the link for a --dev install. An empty grant leaves
+// no grants.json — not even one a replace kept, because the grant here
+// already carries the kept groups (decideGrant), so empty means the user
+// withdrew the last of them. No grants.json at all is how Install and
+// InstalledPlugins both already recognise "nothing was granted".
 func writeGrant(dir, id string, grant facet.Grant) error {
-
 	if len(grant.Tools) == 0 && len(grant.Env) == 0 && len(grant.AITools) == 0 && len(grant.AIEnv) == 0 {
-		err := os.Remove(filepath.Join(dir, id, "grants.json"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
+		return facet.RemovePluginState(dir, id, facet.PluginGrantsFile)
 	}
 	// Install may have preserved this exact host-written file. If no answer
 	// changed its grant, keep its bytes (including future metadata and formatting).
-	if raw, err := os.ReadFile(filepath.Join(dir, id, "grants.json")); err == nil {
+	if raw, err := facet.ReadPluginState(dir, id, facet.PluginGrantsFile); err == nil {
 		var existing facet.Grant
 		if json.Unmarshal(raw, &existing) == nil && reflect.DeepEqual(existing, grant) {
 			return nil
@@ -329,7 +327,7 @@ func writeGrant(dir, id string, grant facet.Grant) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, id, "grants.json"), raw, 0o644)
+	return facet.WritePluginState(dir, id, facet.PluginGrantsFile, raw)
 }
 
 type explicitGrants struct {
@@ -525,18 +523,10 @@ func newPluginRemoveCmd() *cobra.Command {
 				return err
 			}
 			id := args[0]
-			if id == "" || strings.ContainsAny(id, "/\\") {
-				return fmt.Errorf("plugin: %q is not a plugin id", id)
-			}
-			target := filepath.Join(dir, id)
-			if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("plugin: %s is not installed", id)
-			}
-			// The dev-mode sidecar files this command's Install wrote beside
-			// a symlinked target, undone the same way they were made.
-			os.Remove(filepath.Join(dir, id+".source.json"))
-			os.Remove(filepath.Join(dir, id+".grants.json"))
-			if err := os.RemoveAll(target); err != nil {
+			if err := facet.RemovePlugin(dir, id); err != nil {
+				if errors.Is(err, facet.ErrPluginNotInstalled) {
+					return fmt.Errorf("plugin: %s is not installed", id)
+				}
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "removed %s\n", id)
@@ -557,8 +547,7 @@ func newPluginUpdateCmd() *cobra.Command {
 				return err
 			}
 			id := args[0]
-			sourcePath := filepath.Join(dir, id, ".source.json")
-			raw, err := os.ReadFile(sourcePath)
+			raw, err := facet.ReadPluginState(dir, id, facet.PluginSourceFile)
 			if errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("plugin: %s is not installed", id)
 			}

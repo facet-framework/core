@@ -84,8 +84,18 @@ contract:
         Given declared JSON discovery with path strings or objects with file fields
         When the discovered files are checked
         Then explicit paths are normalized and malformed or pathless entries fail
+    - id: local-runners-extend-the-configuration
+      statement: |
+        Given an ignored .facet/runners.local.yaml declaring runners in the shape of .facetrc.yaml
+        When the configuration is loaded for a test run
+        Then its runners are added to the project or named registry
+        And a name the shared configuration declares, an unknown field or registry,
+        or a tracked local file is an error, and the committed view ignores the file
 verification:
   unit_tests:
+    - id: "registry/test_record_scenarios_test.go::TestLocalRunnersExtendTheConfiguration"
+      proves:
+        - local-runners-extend-the-configuration
     - id: "cli/test_execution_test.go::TestBinaryFeaturePrefixOverridesConfiguration"
       proves:
         - explicit-feature-prefix-limits-claims

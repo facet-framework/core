@@ -33,16 +33,16 @@ contract:
 		return captureHook(t, func() { hookSessionStart(newHookContext(root)) })
 	}
 	got := start()
-	template := strings.Index(got, "Template: A reusable layout.")
-	profile := strings.Index(got, "Profile: Personal details.")
-	invoice := strings.Index(got, "Invoice: A payment request.")
+	template := strings.Index(got, `\"Template\": \"A reusable layout.\"`)
+	profile := strings.Index(got, `\"Profile\": \"Personal details.\"`)
+	invoice := strings.Index(got, `\"Invoice\": \"A payment request.\"`)
 	if template < 0 || profile <= template || invoice <= profile || !strings.Contains(got, "glossary_list") {
 		t.Fatalf("unexpected glossary context: %s", got)
 	}
 
 	write(t, filepath.Join(root, ".facetrc.yaml"), "hooks:\n  session_glossary_limit: 1\n")
 	got = start()
-	if !strings.Contains(got, "Template: A reusable layout.") || strings.Contains(got, "Profile: Personal details.") {
+	if !strings.Contains(got, `\"Template\": \"A reusable layout.\"`) || strings.Contains(got, `\"Profile\": \"Personal details.\"`) {
 		t.Fatalf("expected only the first glossary term: %s", got)
 	}
 	write(t, filepath.Join(root, ".facetrc.yaml"), "hooks:\n  session_glossary_limit: 0\n")
@@ -66,7 +66,7 @@ func TestSessionStartGlossaryWithExplicitSourceView(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if !strings.Contains(got, "Template: A reusable layout.") {
+	if !strings.Contains(got, `\"Template\": \"A reusable layout.\"`) {
 		t.Fatalf("explicit source view lost glossary context: %s", got)
 	}
 }

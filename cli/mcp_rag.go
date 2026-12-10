@@ -40,6 +40,9 @@ type ragQueryOutput struct {
 	// how much weight a middling score deserves.
 	Model  string `json:"model"`
 	Chunks int    `json:"chunks_searched"`
+	// Warning says the configured endpoint is not a trusted origin and the
+	// query went without a key, so the agent can tell the person.
+	Warning string `json:"warning,omitempty"`
 }
 
 // ragQuery loads the index and searches it.
@@ -66,7 +69,10 @@ func ragQuery(ctx context.Context, set facet.RegistrySet, in ragQueryInput) (rag
 	if err != nil {
 		return ragQueryOutput{}, err
 	}
-	path := cfg.IndexPath(reg)
+	path, err := cfg.IndexPath(reg)
+	if err != nil {
+		return ragQueryOutput{}, err
+	}
 
 	store, err := rag.LoadStore(path)
 	if os.IsNotExist(err) {
@@ -88,7 +94,7 @@ func ragQuery(ctx context.Context, set facet.RegistrySet, in ragQueryInput) (rag
 		return ragQueryOutput{}, err
 	}
 
-	out := ragQueryOutput{Hits: []ragHit{}, Model: store.Provider + "/" + store.Model, Chunks: store.Len()}
+	out := ragQueryOutput{Hits: []ragHit{}, Model: store.Provider + "/" + store.Model, Chunks: store.Len(), Warning: rag.Notice(embedder)}
 	for _, h := range hits {
 		if in.Kind != "" && h.Kind != in.Kind {
 			continue

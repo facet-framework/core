@@ -262,7 +262,7 @@ func TestTheRecordIndexIsGivenAtSessionStartAndAgainBeforeCompaction(t *testing.
 		if !strings.Contains(out, "FACET record index") {
 			t.Errorf("%s carries no index:\n%s", name, out)
 		}
-		if !strings.Contains(out, "billing/invoice/list [active] (billing)") {
+		if !strings.Contains(out, `billing/invoice/list [active] (team \"billing\")`) {
 			t.Errorf("%s does not name the record:\n%s", name, out)
 		}
 		if !strings.Contains(out, "Lists a customer's invoices, newest first.") {

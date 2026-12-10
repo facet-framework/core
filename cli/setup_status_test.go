@@ -282,14 +282,18 @@ func TestCurrentPointerMustPointAtTheRunningVersion(t *testing.T) {
 	retired.want(t, "binary.current-pointer", stateRed, "no selected pointer")
 }
 
-// A login shell that finds a facet reporting this version is ok; one that finds
-// none is red; the probe is the shell's own `command -v`.
+// A login shell that finds no facet is red. A facet it finds inside a verified
+// install is compared through that install's metadata. Any other file is
+// never executed: a project-controlled PATH entry must not run code from a
+// read-only status report.
 func TestShellPathProbeFindsOrMissesFacet(t *testing.T) {
 	bin := versionedFacetBinary(t)
 	repo := statusRepo(t, withRecord(nil))
 	bare := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "executed")
+	impostor := "#!/bin/sh\ntouch '" + marker + "'\necho \"facet version " + harnessVersion + "\"\n"
 	onPath := t.TempDir()
-	write(t, filepath.Join(onPath, "facet"), "#!/bin/sh\necho \"facet version "+harnessVersion+"\"\n")
+	write(t, filepath.Join(onPath, "facet"), impostor)
 	if err := os.Chmod(filepath.Join(onPath, "facet"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -301,8 +305,32 @@ func TestShellPathProbeFindsOrMissesFacet(t *testing.T) {
 	}
 	missing := runStatus(t, bin, repo, []string{"PATH=" + bare + ":/usr/bin:/bin"})
 	missing.want(t, "binary.on-shell-path", stateRed, "does not find facet")
-	found := runStatus(t, bin, repo, []string{"PATH=" + onPath + ":/usr/bin:/bin"})
-	found.want(t, "binary.on-shell-path", stateOK, harnessVersion)
+
+	foreign := runStatus(t, bin, repo, []string{"PATH=" + onPath + ":/usr/bin:/bin"})
+	foreign.want(t, "binary.on-shell-path", stateUnmeasured, "not run")
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("setup status executed the facet it found on the login shell's PATH")
+	}
+
+	install := func(version string) (data, dir string) {
+		data = t.TempDir()
+		dir = filepath.Join(data, "dist", "core", "github-facet-framework-core", "linux_amd64", version)
+		write(t, filepath.Join(dir, "facet"), impostor)
+		if err := os.Chmod(filepath.Join(dir, "facet"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, "install.json"), `{"version":"`+version+`"}`)
+		return data, dir
+	}
+	data, dir := install(harnessVersion)
+	trusted := runStatus(t, bin, repo, []string{"CLAUDE_PLUGIN_DATA=" + data, "PATH=" + dir + ":/usr/bin:/bin"})
+	trusted.want(t, "binary.on-shell-path", stateOK, harnessVersion)
+	data, dir = install("1.0.0")
+	stale := runStatus(t, bin, repo, []string{"CLAUDE_PLUGIN_DATA=" + data, "PATH=" + dir + ":/usr/bin:/bin"})
+	stale.want(t, "binary.on-shell-path", stateRed, "1.0.0")
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("setup status executed an installed facet instead of reading its install.json")
+	}
 }
 
 // Mutation: skip the spec-version comparison.

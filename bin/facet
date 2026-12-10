@@ -10,7 +10,7 @@ set -e
 _facet_version_explicit=
 [ -z "${FACET_VERSION:-}" ] || _facet_version_explicit=1
 
-FACET_VERSION="${FACET_VERSION:-0.1.0-rc.7}"
+FACET_VERSION="${FACET_VERSION:-0.1.0-rc.8}"
 FACET_UPSTREAM_REPO="facet-framework/core"
 
 # A fork extends the source list rather than replacing it, because the common
@@ -418,22 +418,33 @@ facet_token() {
   printf '%s' "$FACET_TOKEN_CACHED"
 }
 
-# GET a URL to a file.
+# GET a URL to a file. A token goes only to the origin of the URL asked for,
+# and never onto a command line, where other local users can read it: curl
+# reads it from its config on stdin, wget from a config file only this user
+# can read. Each redirect is followed by hand, so a hop to another origin is
+# fetched without it.
 
 facet_get() {
   _url="$1"
   _out="$2"
   _tok="${3:-}"
   _accept="${4:-application/octet-stream}"
+  if [ -n "$_tok" ]; then
+    # Only the characters of a GitHub token, so the value cannot end its
+    # config line and add an option of its own.
+    case "$_tok" in
+    *[!A-Za-z0-9_.-]*) return 1 ;;
+    esac
+  fi
   if command -v curl >/dev/null 2>&1; then
     if [ -n "$_tok" ]; then
-      curl -fsL -H "Authorization: Bearer $_tok" -H "Accept: $_accept" "$_url" -o "$_out"
+      facet_with_token facet_curl_hop "$_url" "$_out" "$_tok" "$_accept"
     else
       curl -fsL "$_url" -o "$_out"
     fi
   elif command -v wget >/dev/null 2>&1; then
     if [ -n "$_tok" ]; then
-      facet_wget_with_token "$_url" "$_out" "$_tok" "$_accept"
+      facet_with_token facet_wget_hop "$_url" "$_out" "$_tok" "$_accept"
     else
       wget -qO "$_out" "$_url"
     fi
@@ -447,30 +458,53 @@ facet_url_origin() {
   printf '%s\n' "$1" | sed -n 's|^\([A-Za-z][A-Za-z0-9+.-]*://[^/?#]*\).*|\1|p'
 }
 
-facet_wget_with_token() {
-  _wurl="$1"
-  _wout="$2"
-  _wtok="$3"
-  _waccept="$4"
-  _worigin=$(facet_url_origin "$_wurl")
-  [ -n "$_worigin" ] || return 1
-  _whops=0
-  while [ "$_whops" -lt 5 ]; do
-    _whops=$((_whops + 1))
-    if [ "$(facet_url_origin "$_wurl")" != "$_worigin" ]; then
-      wget -qO "$_wout" "$_wurl"
+# One request with the token and without following a redirect. Succeeds with
+# the body in $2; fails with FACET_HOP_LOCATION set to the redirect target, or
+# empty for any other failure.
+facet_curl_hop() {
+  FACET_HOP_LOCATION=
+  _hop=$(printf 'header = "Authorization: Bearer %s"\nheader = "Accept: %s"\n' "$3" "$4" |
+    curl -fs -K - -o "$2" -w '%{http_code} %{redirect_url}' "$1") || return 1
+  case "$_hop" in
+  2??' '*) return 0 ;;
+  3??' '?*) FACET_HOP_LOCATION=${_hop#* } ;;
+  esac
+  return 1
+}
+
+facet_wget_hop() {
+  FACET_HOP_LOCATION=
+  _wconf=$(mktemp "$2.wgetrc.XXXXXX") || return 1
+  chmod 600 "$_wconf" 2>/dev/null || true
+  printf 'header = Authorization: Bearer %s\nheader = Accept: %s\n' "$3" "$4" >"$_wconf"
+  _wheaders=$(wget --config="$_wconf" -S --max-redirect=0 -qO "$2" "$1" 2>&1) && _wrc=0 || _wrc=$?
+  rm -f "$_wconf"
+  [ "$_wrc" -ne 0 ] || return 0
+  FACET_HOP_LOCATION=$(printf '%s\n' "$_wheaders" | tr -d '\r' |
+    sed -n 's/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*//p' | tail -n 1)
+  return 1
+}
+
+# facet_with_token <hop> <url> <out> <token> <accept>: follows up to five
+# redirects; the token goes along only while the URL keeps the origin of the
+# first one, and a hop elsewhere is fetched anonymously.
+facet_with_token() {
+  _thop="$1"
+  _turl="$2"
+  _torigin=$(facet_url_origin "$_turl")
+  [ -n "$_torigin" ] || return 1
+  _thops=0
+  while [ "$_thops" -lt 5 ]; do
+    _thops=$((_thops + 1))
+    if [ "$(facet_url_origin "$_turl")" != "$_torigin" ]; then
+      facet_get "$_turl" "$3"
       return
     fi
-    if _wheaders=$(wget -S --max-redirect=0 -qO "$_wout" \
-      --header="Authorization: Bearer $_wtok" --header="Accept: $_waccept" "$_wurl" 2>&1); then
-      return 0
-    fi
-    _wlocation=$(printf '%s\n' "$_wheaders" | tr -d '\r' |
-      sed -n 's/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*//p' | tail -n 1)
-    case "$_wlocation" in
+    "$_thop" "$_turl" "$3" "$4" "$5" && return 0
+    case "$FACET_HOP_LOCATION" in
     '') return 1 ;;
-    /*) _wurl="$_worigin$_wlocation" ;;
-    *://*) _wurl=$_wlocation ;;
+    /*) _turl="$_torigin$FACET_HOP_LOCATION" ;;
+    *://*) _turl=$FACET_HOP_LOCATION ;;
     *) return 1 ;;
     esac
   done

@@ -73,9 +73,10 @@ contract:
       statement: |
         Given a query of several words in any order and case
         When a client calls feature_find
-        Then each word is matched on its own in the id, the intent, scenario
-        ids and statements, example cells, knowledge answers, verification ids
-        and the paths of the record's anchors
+        Then each word is matched on its own in the id, the record and
+        scenario labels, the intent, scenario ids and statements, example
+        cells, knowledge answers, verification ids and the paths of the
+        record's anchors
         And a "file::test" query, or a "word:" prefix that names no declared
         registry, is searched as text in full, not taken for a registry
         prefix
@@ -103,7 +104,8 @@ contract:
       statement: |
         Given a feature id
         When a client calls feature_get without full or facets
-        Then it returns the intent summary, each scenario's id with the first
+        Then it returns the intent summary, the record's label when it has
+        one, each scenario's id with its label when it has one and the first
         line of its statement, the verification entries with the scenarios
         they prove, the decision records and the size of every section, and
         no parsed record
@@ -171,6 +173,19 @@ contract:
         When an agent calls feature_get for that record, with or without a facet filter
         Then every ticket comes back with the field that named it and its scenario
         And with its relation, the tracker its key resolves to and the link to it
+    - id: feature-tools-accept-only-feature-ids
+      statement: |
+        Given an id that is not domain/capability/feature, such as one with ".." segments that would name a YAML file outside the records
+        When feature_get, read_facet or anchor_list is called with it
+        Then the tool refuses it as not a feature id and reads no file
+        And a record linked to a file outside the repository is not returned
+    - id: anchor-resolve-reads-only-repository-files
+      statement: |
+        Given a path that is empty, absolute outside the repository, climbs out with "..", contains a backslash, is linked out of the repository, or names a directory or FIFO
+        When anchor_resolve is called with it
+        Then the tool refuses it without opening or blocking on the file
+        And a source file inside the repository, by relative or absolute path, still resolves, a large one searched in its head only
+        And a cancelled call reads nothing
 verification:
   unit_tests:
     - id: cli/mcp_tools_test.go
@@ -194,6 +209,11 @@ verification:
         - feature-find-hits-name-where-the-query-matched
         - feature-get-returns-a-compact-view-by-default
         - feature-get-full-returns-the-whole-record
+    - id: cli/mcp_label_test.go
+      proves:
+        - feature-find-matches-each-word-across-the-record
+        - feature-get-returns-a-compact-view-by-default
+        - feature-get-full-returns-the-whole-record
     - id: cli/mcp_tickets_test.go
       proves:
         - feature-get-resolves-the-tickets-a-record-names
@@ -201,6 +221,21 @@ verification:
       proves:
         - an-id-nobody-owns-is-still-dangling
         - undeclared-registry-prefix-is-an-error
+    - id: "cli/mcp_confinement_test.go::TestFeatureToolsRefuseIDsThatAreNotFeatureIDs"
+      proves:
+        - feature-tools-accept-only-feature-ids
+    - id: "cli/mcp_confinement_test.go::TestReadFacetRefusesARecordLinkedOutOfTheRepository"
+      proves:
+        - feature-tools-accept-only-feature-ids
+    - id: "registry/confinement_test.go::TestOwnersRefusesIDsOutsideTheFeatureGrammar"
+      proves:
+        - feature-tools-accept-only-feature-ids
+    - id: "cli/mcp_confinement_test.go::TestAnchorResolveReadsOnlyRegularFilesInsideTheRepository"
+      proves:
+        - anchor-resolve-reads-only-repository-files
+    - id: "cli/mcp_confinement_unix_test.go::TestAnchorResolveRefusesAFIFOWithoutOpeningIt"
+      proves:
+        - anchor-resolve-reads-only-repository-files
 lineage:
   owner:
     team: facet-framework

@@ -53,6 +53,11 @@ type Record struct {
 	YAML     string `json:"yaml"`
 	summary  string
 	sections []recordSection
+	// size and summarySize are the encoded sizes of the whole record and of
+	// its summary, so a read can refuse an oversized response before it
+	// builds one.
+	size        int
+	summarySize int
 }
 type Corpus struct {
 	Snapshot string
@@ -185,7 +190,13 @@ func LoadCorpus(root string, publication Publication) (*Corpus, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.records = append(c.records, Record{sections: sections, Snapshot: c.Snapshot, ID: id, Registry: entry.Registry, Category: entry.Kind, Path: entry.Path, YAML: string(data), summary: strings.TrimSpace(summary)})
+		for i := range sections {
+			sections[i].size = jsonStringSize(string(data[sections[i].Start:sections[i].End]))
+		}
+		rec := Record{sections: sections, Snapshot: c.Snapshot, ID: id, Registry: entry.Registry, Category: entry.Kind, Path: entry.Path, YAML: string(data), summary: strings.TrimSpace(summary)}
+		rec.summarySize = jsonStringSize(rec.summary)
+		rec.size = fieldSize("snapshot", rec.Snapshot) + fieldSize("id", rec.ID) + fieldSize("registry", rec.Registry) + fieldSize("category", rec.Category) + fieldSize("path", rec.Path) + fieldSize("yaml", rec.YAML)
+		c.records = append(c.records, rec)
 	}
 	sort.Slice(c.records, func(i, j int) bool {
 		a, b := c.records[i], c.records[j]

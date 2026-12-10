@@ -146,6 +146,11 @@ var ErrPluginAPIMismatch = errors.New("plugin: this reader does not offer the re
 
 var ErrPluginEntryOutsideAllowList = errors.New("plugin: entry is not on the allow-list")
 
+// ErrPluginEntryNotRegular means a package folder carries a symlink, device,
+// pipe or socket. Following one would read, hash, pack or change a file
+// outside the folder.
+var ErrPluginEntryNotRegular = errors.New("plugin: entry is not a regular file")
+
 // ErrPluginChecksumMismatch means a file's content does not match what
 // SHA256SUMS — or the manifest's own sidecar.sha256 — says it should be.
 var ErrPluginChecksumMismatch = errors.New("plugin: checksum does not match")
@@ -165,7 +170,14 @@ type VerifyOptions struct {
 	ExtraAllowed []string
 }
 
+// VerifyPackage checks a package folder and changes nothing in it. The folder
+// itself may be a link (a --dev install); every entry inside it must be a
+// regular file or a directory, so no check reads, and no later step copies or
+// packs, anything outside the folder.
 func VerifyPackage(dir string, opts VerifyOptions) (PackageManifest, error) {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	manifest, err := readAndValidateManifest(dir)
 	if err != nil {
 		return PackageManifest{}, err
@@ -181,9 +193,6 @@ func VerifyPackage(dir string, opts VerifyOptions) (PackageManifest, error) {
 	if manifest.API != HostPluginAPI {
 		return PackageManifest{}, fmt.Errorf("%w: package asks for %d, this reader offers %d",
 			ErrPluginAPIMismatch, manifest.API, HostPluginAPI)
-	}
-	if err := markSidecarsExecutable(dir, manifest); err != nil {
-		return PackageManifest{}, err
 	}
 	return manifest, nil
 }
@@ -339,6 +348,9 @@ func checkAllowList(dir string, m PackageManifest, extraAllowed []string) error 
 			return nil
 		}
 		rel := filepath.ToSlash(mustRel(dir, p))
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%w: %s", ErrPluginEntryNotRegular, rel)
+		}
 		if !nameAllowed(rel, allow) {
 			return fmt.Errorf("%w: %s", ErrPluginEntryOutsideAllowList, rel)
 		}
@@ -476,12 +488,22 @@ func splitSumLine(line string) (sum, name string, ok bool) {
 	return sum, filepath.ToSlash(name), true
 }
 
+// markSidecarsExecutable makes the sidecar builds in a host-owned staged copy
+// executable. It is never called on a folder the host does not own, and it
+// refuses a non-regular entry rather than changing what one points to.
 func markSidecarsExecutable(dir string, m PackageManifest) error {
 	if m.Sidecar == nil {
 		return nil
 	}
 	for platform := range m.Sidecar.SHA256 {
 		p := filepath.Join(dir, sidecarFileName(m.Sidecar.Bin, platform))
+		info, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: %s", ErrPluginEntryNotRegular, filepath.Base(p))
+		}
 		if err := os.Chmod(p, 0o755); err != nil {
 			return err
 		}
@@ -519,7 +541,10 @@ func stagePackage(entries []sourceEntry, dest string) error {
 		}
 		seenCaseFold[fold] = name
 
-		dstPath := filepath.Join(dest, filepath.FromSlash(name))
+		dstPath, err := safeJoin(dest, name)
+		if err != nil {
+			return err
+		}
 		if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
 			return err
 		}
@@ -533,6 +558,21 @@ func stagePackage(entries []sourceEntry, dest string) error {
 		}
 	}
 	return nil
+}
+
+// safeJoin joins an entry name onto dest and refuses any result that is not
+// inside dest, however the name was spelled.
+func safeJoin(dest, name string) (string, error) {
+	local := filepath.FromSlash(name)
+	if !filepath.IsLocal(local) {
+		return "", fmt.Errorf("plugin: %s walks outside the package", name)
+	}
+	dstPath := filepath.Join(dest, local)
+	rel, err := filepath.Rel(dest, dstPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("plugin: %s walks outside the package", name)
+	}
+	return dstPath, nil
 }
 
 func checkEntryPath(name string) error {

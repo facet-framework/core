@@ -44,16 +44,41 @@ else
   if [ "$status" = yes ]; then printf 404; fi
 fi
 SH
+# The stub gh serves the release, an annotated release tag and the
+# attestation each archive carries: its signer workflow and source commit,
+# release.yml on main at the tag commit unless a test says otherwise. Like gh,
+# a verification checks only the constraints it is given.
+tag_commit=0123456789abcdef0123456789abcdef01234567
+export PIN_TEST_TAG_COMMIT="$tag_commit"
 cat >"$work/bin/gh" <<'SH'
 #!/bin/sh
 set -eu
 case "$*" in
   "api repos/facet-framework/atlas/releases/tags/v0.1.0-rc.3")
     cat "$PIN_TEST_WORK/assets.json" ;;
+  "api repos/facet-framework/atlas/git/ref/tags/v0.1.0-rc.3")
+    printf '{"ref":"refs/tags/v0.1.0-rc.3","object":{"type":"tag","sha":"%s"}}\n' fedcba9876543210fedcba9876543210fedcba98 ;;
+  "api repos/facet-framework/atlas/git/tags/fedcba9876543210fedcba9876543210fedcba98")
+    printf '{"object":{"type":"%s","sha":"%s"}}\n' "${PIN_TEST_TAG_TARGET:-commit}" "$PIN_TEST_TAG_COMMIT" ;;
   "attestation verify --repo facet-framework/atlas "*)
-    [ "$#" -eq 5 ] && [ -f "$5" ]
-    basename "$5" >> "$PIN_TEST_WORK/attestations"
-    [ "${PIN_TEST_FAIL_ATTESTATION:-}" != "$(basename "$5")" ] ;;
+    shift 4
+    workflow=${PIN_TEST_SIGNER:-facet-framework/atlas/.github/workflows/release.yml}
+    digest=${PIN_TEST_SOURCE:-$PIN_TEST_TAG_COMMIT}
+    file=
+    while [ "$#" -ne 0 ]; do
+      case "$1" in
+        --signer-workflow) [ "$2" = "$workflow" ] || exit 1; shift ;;
+        --source-digest) [ "$2" = "$digest" ] || exit 1; shift ;;
+        --source-ref) [ "$2" = refs/heads/main ] || exit 1; shift ;;
+        --deny-self-hosted-runners) ;;
+        -*) exit 2 ;;
+        *) file=$1 ;;
+      esac
+      shift
+    done
+    [ -f "$file" ]
+    basename "$file" >> "$PIN_TEST_WORK/attestations"
+    [ "${PIN_TEST_FAIL_ATTESTATION:-}" != "$(basename "$file")" ] ;;
   *) exit 2 ;;
 esac
 SH
@@ -68,7 +93,7 @@ JSON
 printf linux >"$release/atlas-linux.tar.gz"
 printf windows >"$release/atlas-windows.zip"
 (cd "$release" && sha256sum atlas-linux.tar.gz atlas-windows.zip >checksums.txt)
-echo '{"assets":[{"name":"atlas-linux.tar.gz","size":5},{"name":"atlas-windows.zip","size":7}]}' >"$work/assets.json"
+echo '{"tag_name":"v0.1.0-rc.3","draft":false,"assets":[{"name":"atlas-linux.tar.gz","size":5},{"name":"atlas-windows.zip","size":7}]}' >"$work/assets.json"
 
 script="$work/project/scripts/atlas-pin.sh"
 if sh "$script" 0.1.0-rc.3 >"$work/error" 2>&1; then
@@ -91,6 +116,22 @@ if PIN_TEST_FAIL_ATTESTATION=atlas-windows.zip sh "$script" 0.1.0-rc.3 --unsigne
   echo "Pin rewritten with a failing attestation" >&2
   exit 1
 fi
+[ "$(cat "$pin")" = original ]
+if PIN_TEST_SIGNER=facet-framework/atlas/.github/workflows/other.yml sh "$script" 0.1.0-rc.3 --unsigned >"$work/error" 2>&1; then
+  echo "Pin rewritten from an archive another workflow attested" >&2
+  exit 1
+fi
+[ "$(cat "$pin")" = original ]
+if PIN_TEST_SOURCE=89abcdef0123456789abcdef0123456789abcdef sh "$script" 0.1.0-rc.3 --unsigned >"$work/error" 2>&1; then
+  echo "Pin rewritten from an archive attested for another commit than the tag" >&2
+  exit 1
+fi
+[ "$(cat "$pin")" = original ]
+if PIN_TEST_TAG_TARGET=tree sh "$script" 0.1.0-rc.3 --unsigned >"$work/error" 2>&1; then
+  echo "Pin rewritten for a tag that names no commit" >&2
+  exit 1
+fi
+grep -q 'does not name a commit' "$work/error"
 [ "$(cat "$pin")" = original ]
 : >"$work/attestations"
 sh "$script" 0.1.0-rc.3 --unsigned

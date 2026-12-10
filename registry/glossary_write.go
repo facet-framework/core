@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/facet-framework/core/internal/safepath"
 )
 
 // Named glossary refusal errors let callers distinguish failure conditions
@@ -28,6 +31,11 @@ var (
 	// ErrGlossaryEmptyTerm rejects blank names or definitions at the write
 	// boundary, enforcing the schema requirement before changing the file.
 	ErrGlossaryEmptyTerm = errors.New("a term needs a name and a definition")
+	// ErrGlossaryPath refuses a glossary that is not a plain file inside the
+	// branch worktree: a location outside the repository, or one reached
+	// through a symbolic link. A write through a link would change bytes the
+	// commit never shows, because git records the link, not its target.
+	ErrGlossaryPath = errors.New("the glossary is not a plain file inside the repository")
 )
 
 // GlossarySession is one open branch and the glossary on it.
@@ -43,22 +51,71 @@ type GlossarySession struct {
 
 // OpenGlossaryBranch opens a branch to write a glossary change on.
 func OpenGlossaryBranch(reg Registry, branch string) (*GlossarySession, error) {
+	rel := reg.Rel(reg.GlossaryPath())
+	if !safepath.LocalRel(rel) || path.Clean(rel) == "." {
+		return nil, fmt.Errorf("%w: %s", ErrGlossaryPath, rel)
+	}
 	session, err := OpenBranchSession(reg.Root, branch)
 	if err != nil {
 		return nil, err
 	}
-	rel := reg.Rel(reg.GlossaryPath())
-	return &GlossarySession{
+	s := &GlossarySession{
 		BranchSession: session,
 		GlossaryPath:  filepath.Join(session.Dir, filepath.FromSlash(rel)),
 		glossaryRel:   rel,
-	}, nil
+	}
+	if err := s.Confined(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Confined refuses a glossary path with a symbolic link in any of its
+// components inside the worktree. Every write and the commit check it again,
+// because the branch's own content decides what those components are.
+func (s *GlossarySession) Confined() error {
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := safepath.NoSymlinks(root, s.glossaryRel); err != nil {
+		return fmt.Errorf("%w: %v", ErrGlossaryPath, err)
+	}
+	return nil
+}
+
+// SetTerm is SetGlossaryTerm on this session's glossary.
+func (s *GlossarySession) SetTerm(term, definition, category string) (GlossaryEdited, error) {
+	if err := s.Confined(); err != nil {
+		return GlossaryEdited{}, err
+	}
+	return SetGlossaryTerm(s.GlossaryPath, term, definition, category)
+}
+
+// RenameTerm is RenameGlossaryTerm on this session's glossary.
+func (s *GlossarySession) RenameTerm(reg Registry, from, to string) (GlossaryRenamed, error) {
+	if err := s.Confined(); err != nil {
+		return GlossaryRenamed{}, err
+	}
+	return RenameGlossaryTerm(reg, s.GlossaryPath, from, to)
+}
+
+// RemoveTerm is RemoveGlossaryTerm on this session's glossary.
+func (s *GlossarySession) RemoveTerm(term string) (GlossaryEdited, error) {
+	if err := s.Confined(); err != nil {
+		return GlossaryEdited{}, err
+	}
+	return RemoveGlossaryTerm(s.GlossaryPath, term)
 }
 
 // Commit records the glossary change on the branch.
 func (s *GlossarySession) Commit(message string) (CommitResult, error) {
 	if strings.TrimSpace(message) == "" {
 		return CommitResult{}, errors.New("a commit needs a message")
+	}
+	if err := s.Confined(); err != nil {
+		return CommitResult{}, err
 	}
 	spec := s.glossaryRel
 	if out, err := runGitIn(s.Dir, "add", "--", spec); err != nil {
@@ -288,7 +345,7 @@ func writeGlossaryFile(path, before string, g *Glossary) (GlossaryEdited, error)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return GlossaryEdited{}, err
 	}
-	if err := os.WriteFile(path, []byte(after), 0o644); err != nil {
+	if err := replaceFile(path, []byte(after), 0o644); err != nil {
 		return GlossaryEdited{}, err
 	}
 	return GlossaryEdited{

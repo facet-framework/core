@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/facet-framework/core/internal/yamlguard"
 	"github.com/goccy/go-yaml"
 )
 
@@ -84,7 +85,7 @@ func (c *Config) ProductSection(name string, out any) (bool, error) {
 		return false, nil
 	}
 	var top map[string]any
-	if err := yaml.Unmarshal(c.data, &top); err != nil {
+	if err := yamlguard.Unmarshal(c.data, &top); err != nil {
 		return false, fmt.Errorf("%s: %w", ConfigName, err)
 	}
 	value, ok := top[name]
@@ -98,7 +99,7 @@ func (c *Config) ProductSection(name string, out any) (bool, error) {
 	if err != nil {
 		return true, fmt.Errorf("%s: %s: %w", ConfigName, name, err)
 	}
-	if err := yaml.Unmarshal(encoded, out); err != nil {
+	if err := yamlguard.Unmarshal(encoded, out); err != nil {
 		return true, fmt.Errorf("%s: %s: %w", ConfigName, name, err)
 	}
 	return true, nil

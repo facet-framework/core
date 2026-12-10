@@ -54,7 +54,7 @@ anchorLoop:
 			if seen[recordPath] {
 				continue
 			}
-			rec, err := facet.LoadRecord(recordPath, "features")
+			rec, err := reg.LoadMainRecord(recordPath, "features")
 			if err != nil || (rec.Lifecycle != "active" && rec.Lifecycle != "planned") {
 				continue
 			}
@@ -66,7 +66,7 @@ anchorLoop:
 			// not turn one source Read into an unbounded context injection.
 			fragment := "\n" + digest
 			if b.Len() == 0 {
-				fragment = fmt.Sprintf("FACET claims for %s, before editing:\n", ctx.tag(reg, reg.Rel(path))) + fragment
+				fragment = fmt.Sprintf("FACET claims for %s, before editing. %s\n", ctx.tag(reg, reg.Rel(path)), facet.QuotedDataNotice) + fragment
 			}
 			// The shared digest may cut a multibyte rune at its byte boundary.
 			// Remove that incomplete rune before counting bytes; JSON encoding

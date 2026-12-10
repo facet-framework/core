@@ -39,6 +39,14 @@ contract:
         Given an origin remote of the form https://user:token@host/owner/repo
         When a snapshot is written
         Then the remote in the origin is https://host/owner/repo
+    - id: only-a-network-remote-identity-is-published
+      statement: |
+        Given an origin remote with a query, a fragment, ambiguous user info,
+        a file URL, a local path, a remote helper, or a loopback, private or
+        link-local host
+        When a snapshot is written
+        Then the origin carries only the scheme, host, port and repository path
+        of a network remote, and an origin it cannot reduce to that is omitted
     - id: a-project-without-records-is-refused
       statement: |
         Given a directory that has not adopted FACET
@@ -85,6 +93,7 @@ verification:
         - the-snapshot-carries-no-local-path
         - excerpts-can-be-left-behind
         - a-remote-with-credentials-is-written-without-them
+        - only-a-network-remote-identity-is-published
         - a-project-without-records-is-refused
     - id: "cli/surface_refs_test.go::TestSnapshotCarriesSurfaces"
       proves:

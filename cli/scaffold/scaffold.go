@@ -178,6 +178,30 @@ func Run(o Options) (Result, error) {
 	}
 
 	w := &writer{root: root, dry: o.DryRun, force: o.Force, out: out}
+	repo, err := openTarget(root, o.DryRun)
+	if err != nil {
+		return res, err
+	}
+	if repo != nil {
+		defer repo.Close()
+	}
+	w.repo = repo
+	// Every path is checked before the first write, so a link refused late in
+	// the payload leaves the project as it was rather than half scaffolded.
+	for _, d := range RecordSubdirs {
+		if err := w.noLinks(path.Join(records, d)); err != nil {
+			return res, err
+		}
+	}
+	for _, f := range files {
+		name := f.Path
+		if rest, ok := strings.CutPrefix(name, RecordsDir+"/"); ok {
+			name = path.Join(records, rest)
+		}
+		if err := w.noLinks(path.Dir(name)); err != nil {
+			return res, err
+		}
+	}
 	fmt.Fprintf(out, "=== FACET init — %s ===\n", root)
 	if o.DryRun {
 		fmt.Fprintln(out, "  (dry run — nothing will be written)")
@@ -305,8 +329,30 @@ func checkTarget(root string, dry bool) error {
 	return os.Remove(name)
 }
 
+// openTarget creates the target when it is missing and opens it as the
+// root every write resolves against. A dry run creates nothing and opens the
+// target only when it exists.
+func openTarget(root string, dry bool) (*os.Root, error) {
+	if !dry {
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return nil, err
+		}
+	}
+	repo, err := os.OpenRoot(root)
+	if dry && errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return repo, err
+}
+
+// writer creates the scaffold below one root handle. Every directory, file,
+// temporary file and rename is resolved through the handle, so nothing it
+// does lands outside the target, and a component of a scaffold path that is a
+// symbolic link is refused rather than followed: a checkout could otherwise
+// point a scaffold directory at another tree and have init write there.
 type writer struct {
 	root       string
+	repo       *os.Root
 	dry, force bool
 	out        io.Writer
 	res        Result
@@ -321,20 +367,53 @@ func (w *writer) say(format string, args ...any) {
 	fmt.Fprintf(w.out, format+"\n", args...)
 }
 
+// lstat describes rel without following a final link. Without a root, in a
+// dry run of a missing target, nothing exists yet.
+func (w *writer) lstat(rel string) (os.FileInfo, error) {
+	if w.repo == nil {
+		return nil, os.ErrNotExist
+	}
+	return w.repo.Lstat(filepath.FromSlash(rel))
+}
+
+// noLinks refuses rel when an existing component of it is a symbolic link.
+func (w *writer) noLinks(rel string) error {
+	parts := strings.Split(rel, "/")
+	for i := range parts {
+		prefix := strings.Join(parts[:i+1], "/")
+		info, err := w.lstat(prefix)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("scaffold: %s: %w", prefix, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("scaffold: %s is a symbolic link; init writes only into directories of the project itself", prefix)
+		}
+	}
+	return nil
+}
+
 func (w *writer) dir(rel string) error {
-	if info, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(rel))); err == nil && info.IsDir() {
+	if err := w.noLinks(rel); err != nil {
+		return err
+	}
+	if info, err := w.lstat(rel); err == nil && info.IsDir() {
 		return nil
 	}
 	w.say("create dir  %s", rel)
 	if w.dry {
 		return nil
 	}
-	return os.MkdirAll(filepath.Join(w.root, filepath.FromSlash(rel)), 0o755)
+	return w.repo.MkdirAll(filepath.FromSlash(rel), 0o755)
 }
 
 func (w *writer) file(rel string, data []byte, exec bool) error {
-	dst := filepath.Join(w.root, filepath.FromSlash(rel))
-	info, err := os.Lstat(dst)
+	if err := w.noLinks(path.Dir(rel)); err != nil {
+		return err
+	}
+	info, err := w.lstat(rel)
 	exists := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -358,19 +437,22 @@ func (w *writer) file(rel string, data []byte, exec bool) error {
 	if exec {
 		mode = 0o755
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
+	if parent := path.Dir(rel); parent != "." {
+		if err := w.repo.MkdirAll(filepath.FromSlash(parent), 0o755); err != nil {
+			return err
+		}
 	}
 	if exists {
-		return replace(dst, data, mode)
+		return replace(w.repo, rel, data, mode)
 	}
-	return create(dst, data, mode)
+	return create(w.repo, rel, data, mode)
 }
 
 // create writes a new file and refuses one that appeared since it was looked
 // at, so a file the project wrote in the meantime is never overwritten.
-func create(dst string, data []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+func create(repo *os.Root, rel string, data []byte, mode os.FileMode) error {
+	name := filepath.FromSlash(rel)
+	f, err := repo.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
@@ -381,30 +463,39 @@ func create(dst string, data []byte, mode os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Chmod(dst, mode)
+	return repo.Chmod(name, mode)
 }
 
 // replace writes beside the file and renames over it, so a forced run never
 // leaves half a file and never writes through a symbolic link.
-func replace(dst string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".facet-init-*")
-	if err != nil {
-		return err
+func replace(repo *os.Root, rel string, data []byte, mode os.FileMode) error {
+	dir := path.Dir(rel)
+	var tmp *os.File
+	var name string
+	for attempt := 0; ; attempt++ {
+		name = filepath.FromSlash(path.Join(dir, fmt.Sprintf(".facet-init-%d-%d", os.Getpid(), attempt)))
+		var err error
+		tmp, err = repo.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrExist) || attempt >= 100 {
+			return err
+		}
 	}
-	name := tmp.Name()
 	_, werr := tmp.Write(data)
 	cerr := tmp.Close()
 	if werr == nil {
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Chmod(name, mode)
+		werr = repo.Chmod(name, mode)
 	}
 	if werr == nil {
-		werr = os.Rename(name, dst)
+		werr = repo.Rename(name, filepath.FromSlash(rel))
 	}
 	if werr != nil {
-		os.Remove(name)
+		repo.Remove(name)
 	}
 	return werr
 }

@@ -360,4 +360,37 @@ else
   fail "a registries block" "the failure did not name the broken record and the unknown id: $out"
 fi
 
+# A label is one line without whitespace at either edge, in Unicode terms:
+# ajv (ECMAScript, unicode flag) must agree with facet's RE2 validator, so a
+# no-break space or a vertical tab at an edge and a carriage return or a line
+# separator inside fail here as well.
+with_label() {
+  make_repo
+  record="$WORK/repo/docs/facets/features/tasks/create/quick-add.yaml"
+  # ENVIRON, not -v: awk would turn the YAML escapes into raw characters.
+  RL="$1" SL="$2" awk '
+    { print }
+    /^id: tasks\/create\/quick-add$/ { print "label: " ENVIRON["RL"] }
+    /^    - id: task-added$/ { print "      label: " ENVIRON["SL"] }
+  ' "$record" >"$record.new" && mv "$record.new" "$record"
+}
+with_label 'Ouvrir la fiche' "Modifier la taille à l’écran"
+out=$(run_suite)
+if [ $? -eq 0 ]; then
+  pass "labels with accented letters, a typographic apostrophe and an inner space pass ajv"
+else
+  fail "labels" "a valid label failed: $out"
+fi
+for bad in '" Open"' '"Open "' '"\vOpen"' '"a\rb"' '"a b"'; do
+  with_label "$bad" 'Fine'
+  out=$(run_suite)
+  if [ $? -eq 0 ]; then
+    fail "labels" "the record label $bad passed ajv"
+  elif printf '%s\n' "$out" | grep -q '/label.*pattern'; then
+    pass "the record label $bad fails ajv"
+  else
+    fail "labels" "the record label $bad failed for another reason: $out"
+  fi
+done
+
 exit "$FAILED"

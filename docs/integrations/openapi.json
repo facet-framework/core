@@ -1777,7 +1777,8 @@
             "const": 65536
           },
           "response_bytes": {
-            "const": 1048576
+            "const": 1048576,
+            "description": "Ceiling of a REST response body. A record list ends its page early, with a cursor, when the next summary would exceed it. An MCP tool result carries its JSON twice, as structured content and as text, so the JSON it is built from is bounded to 344,064 bytes (a third of the ceiling less 16 KiB): a record between that size and the REST ceiling is response_too_large over MCP and needs record_sections there."
           },
           "search_hits": {
             "const": 20
@@ -1793,6 +1794,11 @@
           "concurrency": {
             "type": "integer",
             "const": 16
+          },
+          "principal_concurrency": {
+            "type": "integer",
+            "const": 4,
+            "description": "Requests one principal may have in flight at once, out of the shared concurrency."
           },
           "deadline_seconds": {
             "type": "integer",
@@ -1824,11 +1830,22 @@
           },
           "preauth_requests_per_second": {
             "type": "integer",
-            "const": 100
+            "const": 100,
+            "description": "Requests per second and client address before authentication; behind a proxy, every client shares the proxy's address."
           },
           "preauth_burst": {
             "type": "integer",
-            "const": 100
+            "const": 100,
+            "description": "Burst per client address before authentication."
+          },
+          "failed_authentications_per_second": {
+            "type": "integer",
+            "const": 10,
+            "description": "Failed authentications per second and client address; an address over this budget is refused before its credentials are checked."
+          },
+          "failed_authentication_burst": {
+            "type": "integer",
+            "const": 20
           },
           "introspection_concurrency": {
             "type": "integer",
@@ -1845,6 +1862,7 @@
           "operations_per_minute",
           "burst",
           "concurrency",
+          "principal_concurrency",
           "deadline_seconds",
           "sections",
           "token_bytes",
@@ -1854,6 +1872,8 @@
           "default_page_size",
           "preauth_requests_per_second",
           "preauth_burst",
+          "failed_authentications_per_second",
+          "failed_authentication_burst",
           "introspection_concurrency"
         ]
       },

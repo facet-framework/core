@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/goccy/go-yaml"
+	"github.com/facet-framework/core/internal/yamlguard"
 )
 
 // GlossaryName is the deployment's terminology list inside the records dir.
@@ -93,7 +93,7 @@ func loadGlossaryWith(path string, read func(string) ([]byte, error)) (*Glossary
 // parseGlossary decodes glossary content already in memory.
 func parseGlossary(data []byte) (*Glossary, error) {
 	var g Glossary
-	if err := yaml.Unmarshal(data, &g); err != nil {
+	if err := yamlguard.Unmarshal(data, &g); err != nil {
 		return nil, err
 	}
 	return &g, nil

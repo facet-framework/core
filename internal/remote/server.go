@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -43,10 +44,14 @@ type Server struct {
 	mcp       http.Handler
 	inflight  chan struct{}
 	mu        sync.Mutex
-	pre       bucket
-	rates     map[string]bucket
-	spec      map[string]any
-	inputs    map[string]*jsonschema.Schema
+	// sources and failures hold one attempt and one failed authentication
+	// budget per client address; rates one request budget per principal.
+	sources  *clientTable
+	failures *clientTable
+	rates    *clientTable
+	active   map[string]int
+	spec     map[string]any
+	inputs   map[string]*jsonschema.Schema
 	// viewer is the MCP Apps page this server serves; empty when the build
 	// registered none (see RegisterViewer).
 	viewer string
@@ -90,7 +95,7 @@ func NewServer(c *Corpus, cfg Config) (*Server, error) {
 	if err := a.Validate(); err != nil {
 		return nil, err
 	}
-	s := &Server{reader: NewReader(c), auth: a, config: cfg, host: u.Host, inflight: make(chan struct{}, 16), rates: map[string]bucket{}, viewer: RegisteredViewer()}
+	s := &Server{reader: NewReader(c), auth: a, config: cfg, host: u.Host, inflight: make(chan struct{}, 16), rates: newClientTable(), sources: newClientTable(), failures: newClientTable(), active: map[string]int{}, viewer: RegisteredViewer()}
 	if json.Unmarshal(contract.OpenAPI, &s.spec) != nil {
 		return nil, errors.New("invalid embedded OpenAPI")
 	}
@@ -156,6 +161,7 @@ func NewServer(c *Corpus, cfg Config) (*Server, error) {
 			if dec.Decode(&in) != nil {
 				return toolProblem(ctx, problem(400, "invalid_request")), nil
 			}
+			in.budget = mcpBudget
 			out, err := s.read(ctx, name, in)
 			if err != nil {
 				p := asProblem(err)
@@ -166,12 +172,12 @@ func NewServer(c *Corpus, cfg Config) (*Server, error) {
 			if err != nil {
 				return toolProblem(ctx, problem(400, "invalid_request")), nil
 			}
-			result := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}, StructuredContent: out}
-			wire, err := json.Marshal(result)
-			if err != nil || len(wire) > 1048576-16384 {
+			// The result carries raw as structured content and again as
+			// escaped text; its wire size is computed rather than encoded.
+			if len(raw)+jsonStringSize(string(raw))+envelopeBytes > mcpWireBytes {
 				return toolProblem(ctx, tooLarge()), nil
 			}
-			return result, nil
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}, StructuredContent: json.RawMessage(raw)}, nil
 		})
 	}
 	if s.viewerEnabled() {
@@ -254,42 +260,148 @@ func (s *Server) failure(w http.ResponseWriter, r *http.Request, p *Problem, wan
 	w.WriteHeader(p.Status)
 	json.NewEncoder(w).Encode(p)
 }
-func (s *Server) allow(id string, global bool) bool {
+
+// Admission limits. Attempts and failed authentications are budgeted per
+// client address before a credential is checked, so traffic from one address
+// cannot exhaust the budget of another; behind a proxy every client shares the
+// proxy's address, and per-client limits belong to that ingress. Authenticated
+// requests are budgeted per principal, and one principal holds at most
+// principalConcurrency of the shared processing slots.
+const (
+	attemptRate          = 100
+	attemptBurst         = 100
+	failureRate          = 10
+	failureBurst         = 20
+	principalRate        = 1
+	principalBurst       = 10
+	principalConcurrency = 4
+	trackedClients       = 10000
+)
+
+// take refills b at rate up to burst, and consumes one token when consume is
+// set and one is available. It reports whether a token was available.
+func take(b *bucket, now time.Time, rate, burst float64, consume bool) bool {
+	if b.At.IsZero() {
+		b.Tokens, b.At = burst, now
+	} else if now.After(b.At) {
+		b.Tokens, b.At = min(burst, b.Tokens+now.Sub(b.At).Seconds()*rate), now
+	}
+	ok := b.Tokens >= 1
+	if ok && consume {
+		b.Tokens--
+	}
+	return ok
+}
+
+// clientTable holds the buckets of at most trackedClients clients in two
+// generations. When the current generation is full it becomes the previous
+// one and the previous one is dropped, so a table never refuses a client and
+// never scans its entries: a client whose bucket was dropped starts again with
+// a full one, which an idle client would have refilled to anyway.
+type clientTable struct {
+	current, previous map[string]bucket
+}
+
+func newClientTable() *clientTable {
+	return &clientTable{current: map[string]bucket{}, previous: map[string]bucket{}}
+}
+
+func (t *clientTable) get(id string) (bucket, bool) {
+	if b, ok := t.current[id]; ok {
+		return b, true
+	}
+	b, ok := t.previous[id]
+	return b, ok
+}
+
+func (t *clientTable) put(id string, b bucket) {
+	if _, ok := t.current[id]; !ok && len(t.current) >= trackedClients/2 {
+		t.previous, t.current = t.current, map[string]bucket{}
+	}
+	t.current[id] = b
+	delete(t.previous, id)
+}
+
+// charge spends one token of a client's bucket and reports whether one was
+// available.
+func (t *clientTable) charge(id string, now time.Time, rate, burst float64) bool {
+	b, _ := t.get(id)
+	ok := take(&b, now, rate, burst, true)
+	t.put(id, b)
+	return ok
+}
+
+// admitSource spends one attempt of a client address, and refuses an address
+// whose failed authentications have used up their budget. Only addresses that
+// failed are kept in failures, so unauthenticated traffic cannot fill it with
+// addresses that never did.
+func (s *Server) admitSource(source string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	rate, burst := 1.0, 10.0
-	b := s.rates[id]
-	if global {
-		rate, burst = 100, 100
-		b = s.pre
+	if b, failed := s.failures.get(source); failed && !take(&b, now, failureRate, failureBurst, false) {
+		return false
 	}
-	if b.At.IsZero() {
-		b.Tokens = burst
-	} else {
-		b.Tokens = min(burst, b.Tokens+now.Sub(b.At).Seconds()*rate)
+	return s.sources.charge(source, now, attemptRate, attemptBurst)
+}
+
+// failedAuthentication spends one failed authentication of a client address.
+func (s *Server) failedAuthentication(source string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failures.charge(source, time.Now(), failureRate, failureBurst)
+}
+
+// allow spends one request of an authenticated principal.
+func (s *Server) allow(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rates.charge(id, time.Now(), principalRate, principalBurst)
+}
+
+// acquire takes a shared processing slot for a principal that holds fewer
+// than principalConcurrency; release returns it.
+func (s *Server) acquire(principal string) bool {
+	s.mu.Lock()
+	if s.active[principal] >= principalConcurrency {
+		s.mu.Unlock()
+		return false
 	}
-	b.At = now
-	ok := b.Tokens >= 1
-	if ok {
-		b.Tokens--
+	s.active[principal]++
+	s.mu.Unlock()
+	select {
+	case s.inflight <- struct{}{}:
+		return true
+	default:
+		s.release(principal, false)
+		return false
 	}
-	if global {
-		s.pre = b
-	} else {
-		if len(s.rates) >= 10000 {
-			for key, old := range s.rates {
-				if now.Sub(old.At) > time.Minute {
-					delete(s.rates, key)
-				}
-			}
-			if _, exists := s.rates[id]; !exists && len(s.rates) >= 10000 {
-				return false
-			}
-		}
-		s.rates[id] = b
+}
+
+func (s *Server) release(principal string, slot bool) {
+	if slot {
+		<-s.inflight
 	}
-	return ok
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active[principal]--; s.active[principal] <= 0 {
+		delete(s.active, principal)
+	}
+}
+
+// clientAddress is the budget key of the connection's peer: an IPv4 address
+// as it is, an IPv6 address by its /64 prefix, the smallest block a single
+// host is commonly given.
+func clientAddress(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || ip.To4() != nil {
+		return host
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var random [16]byte
@@ -336,7 +448,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	public := r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/.well-known/oauth-protected-resource/mcp"
-	if !public && !s.allow("", true) {
+	source := clientAddress(r)
+	if !public && !s.admitSource(source) {
 		fail(problem(429, "rate_limited"), nil)
 		return
 	}
@@ -380,19 +493,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(problem(404, "not_found"), nil)
 		return
 	}
+	denied := func(p *Problem) {
+		if p.Status == 401 {
+			s.failedAuthentication(source)
+		}
+		fail(p, required)
+	}
 	headers := r.Header.Values("Authorization")
 	if len(headers) != 1 {
-		fail(problem(401, "invalid_token"), required)
+		denied(problem(401, "invalid_token"))
 		return
 	}
 	parts := strings.Fields(headers[0])
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		fail(problem(401, "invalid_token"), required)
+		denied(problem(401, "invalid_token"))
 		return
 	}
 	principal, err := s.auth.Verify(ctx, parts[1], transport)
 	if err != nil {
-		fail(asProblem(err), required)
+		denied(asProblem(err))
 		return
 	}
 	principalHash := sha256.Sum256([]byte(principal.ID))
@@ -401,17 +520,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(problem(403, "insufficient_scope"), required)
 		return
 	}
-	if !s.allow(principal.ID, false) {
+	if !s.allow(principal.ID) {
 		fail(problem(429, "rate_limited"), nil)
 		return
 	}
-	select {
-	case s.inflight <- struct{}{}:
-		defer func() { <-s.inflight }()
-	default:
+	// The request body is read, bounded, before a processing slot is taken,
+	// so a slow sender holds no slot while it sends.
+	var body []byte
+	if r.Method == "POST" {
+		body, err = io.ReadAll(io.LimitReader(r.Body, 65537))
+		if err != nil || len(body) > 65536 {
+			fail(problem(413, "request_too_large"), nil)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	if !s.acquire(principal.ID) {
 		fail(problem(429, "concurrency_limited"), nil)
 		return
 	}
+	defer s.release(principal.ID, true)
 	ctx = context.WithValue(ctx, principalContext{}, principal)
 	r = r.WithContext(ctx)
 	if transport == "mcp" {
@@ -442,7 +570,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(problem(400, "invalid_request"), nil)
 		return
 	}
-	if len(raw) > 1048576 {
+	if len(raw) > ResponseBytes {
 		fail(tooLarge(), nil)
 		return
 	}
@@ -558,7 +686,7 @@ func (s *Server) read(ctx context.Context, operation string, in Input) (any, err
 	case "records_find":
 		return s.reader.find(in)
 	case "record_get":
-		return s.reader.corpus.record(in.ID, in.Kind)
+		return s.reader.record(in)
 	case "record_sections":
 		return s.reader.sections(in)
 	case "anchors_list":
