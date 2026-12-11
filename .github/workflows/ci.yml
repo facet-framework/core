@@ -29,7 +29,7 @@ env:
   # Every job uses it except the go job's go.mod leg, which tests the oldest
   # Go that go.mod admits, and the format job. THIRD_PARTY.json is collected
   # with this version.
-  FACET_GO_VERSION: "1.27.4"
+  FACET_GO_VERSION: "1.27.5"
   # The scripts refuse this layout outside the github.com/facet-framework/core module.
   FACET_RELEASE_LAYOUT: public
 

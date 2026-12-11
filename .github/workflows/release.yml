@@ -34,7 +34,7 @@ env:
   GOTOOLCHAIN: local
   GOFLAGS: -buildvcs=false
   # The Go of every release build; ci.yml pins the same version.
-  FACET_GO_VERSION: "1.27.4"
+  FACET_GO_VERSION: "1.27.5"
   # The scripts refuse this layout outside the github.com/facet-framework/core module.
   FACET_RELEASE_LAYOUT: public
 

@@ -7,6 +7,10 @@ change any public API, flag or schema.
 
 ## 0.1.0-rc.9
 
+### Security
+- Release binaries are built with Go 1.27.5, which fixes GO-2026-7052,
+  GO-2026-7051, GO-2026-7049 and GO-2026-7038.
+
 ### Added
 - `.facetrc.yaml` accepts several ADR, BPMN and DMN directories, each with a
   label: `adr.directories`, `bpmn.directories` and `dmn.directories` list
